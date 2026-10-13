@@ -187,6 +187,184 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /sessions/{sessionId}/bookings:
+    post:
+      tags: [Bookings]
+      operationId: createBooking
+      summary: Book one seat in a session
+      description: |
+        Students only. The student is taken from the token.
+
+        This is the contended operation: many students may try to take the
+        last seat at the same moment. StudyNook guarantees a session never
+        holds more confirmed bookings than its capacity.
+
+        Business rules (checked in the service layer, in this order):
+        the session exists and has not started (`404`, `422`); the student
+        does not already hold a seat in it (`409 ALREADY_BOOKED`); the student
+        has no confirmed booking overlapping it (`409 TIME_CONFLICT`); a seat
+        is left (`409 SESSION_FULL`).
+
+        On success a confirmation email is queued. The booking never waits
+        for the email; `confirmationEmail` starts as `PENDING`.
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewBooking'
+      responses:
+        '201':
+          description: Seat booked (or replayed from an earlier attempt with the same key)
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+            Idempotency-Replayed:
+              $ref: '#/components/headers/IdempotencyReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingCreated'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/SessionNotFound'
+        '409':
+          description: The seat could not be booked
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                full:
+                  value:
+                    error:
+                      code: SESSION_FULL
+                      message: This session has no seats left.
+                      correlationId: c1a4e0f2-8b7d-4f3e-a9d1-2e6b5c8f0a44
+                alreadyBooked:
+                  value:
+                    error:
+                      code: ALREADY_BOOKED
+                      message: You already hold a seat in this session.
+                      correlationId: c1a4e0f2-8b7d-4f3e-a9d1-2e6b5c8f0a44
+                timeConflict:
+                  value:
+                    error:
+                      code: TIME_CONFLICT
+                      message: You have another booking at this time.
+                      correlationId: c1a4e0f2-8b7d-4f3e-a9d1-2e6b5c8f0a44
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /bookings/{bookingId}:
+    delete:
+      tags: [Bookings]
+      operationId: cancelBooking
+      summary: Cancel your own booking
+      description: |
+        Students only, and only the student who owns the booking. Someone
+        else's booking answers `404`, so its existence is not revealed.
+        Cancelling frees the seat.
+
+        Naturally idempotent: cancelling an already-cancelled booking returns
+        `200` with the same cancelled booking and changes nothing.
+        Business rule: a booking cannot be cancelled once its session has
+        started (`422`).
+      parameters:
+        - $ref: '#/components/parameters/BookingId'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The booking, now cancelled
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Booking'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/BookingNotFound'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /me/bookings:
+    get:
+      tags: [Bookings]
+      operationId: listMyBookings
+      summary: List your own bookings
+      description: Students only. Returns the caller's bookings, including cancelled ones, soonest session first.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The caller's bookings
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingList'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /sessions/{sessionId}/roster:
+    get:
+      tags: [Sessions]
+      operationId: getRoster
+      summary: See who is booked into your session
+      description: |
+        Tutors only, and only for sessions they own. Another tutor's session
+        answers `404`. Lists confirmed bookings, including each student's
+        email status, so the tutor can follow up by hand when an email
+        failed for good (`FAILED`).
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The session and its confirmed attendees
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Roster'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/SessionNotFound'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -195,6 +373,20 @@ components:
       bearerFormat: JWT
 
   parameters:
+    SessionId:
+      name: sessionId
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    BookingId:
+      name: bookingId
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
     IdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -265,6 +457,34 @@ components:
             error:
               code: FORBIDDEN
               message: Only tutors can publish sessions.
+              correlationId: c1a4e0f2-8b7d-4f3e-a9d1-2e6b5c8f0a44
+    SessionNotFound:
+      description: No such session, or not one the caller may see
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: SESSION_NOT_FOUND
+              message: Session not found.
+              correlationId: c1a4e0f2-8b7d-4f3e-a9d1-2e6b5c8f0a44
+    BookingNotFound:
+      description: No such booking, or not the caller's
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: BOOKING_NOT_FOUND
+              message: Booking not found.
               correlationId: c1a4e0f2-8b7d-4f3e-a9d1-2e6b5c8f0a44
     ValidationFailed:
       description: The request breaks the contract or a business rule
@@ -423,3 +643,131 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Session'
+
+    NewBooking:
+      type: object
+      additionalProperties: false
+      properties:
+        note:
+          type: string
+          maxLength: 500
+          description: Optional message for the tutor
+          example: Questions about recursion
+
+    EmailStatus:
+      type: string
+      description: |
+        Delivery state of an email. `FAILED` means every retry failed and the
+        tutor should follow up by hand. New values may be added later.
+      enum: [PENDING, SENT, FAILED]
+
+    SessionSummary:
+      type: object
+      required: [id, course, topic, startsAt, endsAt, tutor]
+      properties:
+        id:
+          type: integer
+        course:
+          $ref: '#/components/schemas/CourseCode'
+        topic:
+          type: string
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+        tutor:
+          $ref: '#/components/schemas/TutorSummary'
+
+    Booking:
+      type: object
+      required: [id, session, status, confirmationEmail, reminderEmail, createdAt]
+      properties:
+        id:
+          type: integer
+          example: 1087
+        session:
+          $ref: '#/components/schemas/SessionSummary'
+        status:
+          type: string
+          description: New values may be added later.
+          enum: [CONFIRMED, CANCELLED]
+        note:
+          type: string
+          nullable: true
+        confirmationEmail:
+          $ref: '#/components/schemas/EmailStatus'
+        reminderEmail:
+          $ref: '#/components/schemas/EmailStatus'
+        createdAt:
+          type: string
+          format: date-time
+        cancelledAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    BookingCreated:
+      allOf:
+        - $ref: '#/components/schemas/Booking'
+        - type: object
+          required: [seatsRemaining]
+          properties:
+            seatsRemaining:
+              type: integer
+              minimum: 0
+              maximum: 7
+              description: Seats left in the session right after this booking
+              example: 2
+
+    BookingList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Booking'
+
+    StudentSummary:
+      type: object
+      required: [id, name, email]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+
+    RosterEntry:
+      type: object
+      required: [bookingId, student, bookedAt, confirmationEmail, reminderEmail]
+      properties:
+        bookingId:
+          type: integer
+        student:
+          $ref: '#/components/schemas/StudentSummary'
+        note:
+          type: string
+          nullable: true
+        bookedAt:
+          type: string
+          format: date-time
+        confirmationEmail:
+          $ref: '#/components/schemas/EmailStatus'
+        reminderEmail:
+          $ref: '#/components/schemas/EmailStatus'
+
+    Roster:
+      type: object
+      required: [session, attendees]
+      properties:
+        session:
+          $ref: '#/components/schemas/Session'
+        attendees:
+          type: array
+          items:
+            $ref: '#/components/schemas/RosterEntry'
