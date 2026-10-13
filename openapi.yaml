@@ -1,0 +1,425 @@
+openapi: 3.0.3
+
+info:
+  title: StudyNook API
+  version: 1.0.0
+  description: |
+    StudyNook lets tutors publish small tutoring sessions (1 to 8 seats) and
+    lets students book and cancel seats in them.
+
+    ## Authentication
+    Every operation except `POST /auth/token` needs a bearer token:
+    `Authorization: Bearer <token>`. The caller's identity and role always
+    come from the token, never from the request body.
+
+    ## Correlation IDs
+    Callers may send `X-Request-ID`. If they don't, StudyNook generates one.
+    Every response echoes it in `X-Request-ID`, and every error body repeats
+    it as `correlationId`, so a caller can quote it when reporting a problem.
+
+    ## Idempotency
+    Operations that create something (`POST /sessions`,
+    `POST /sessions/{sessionId}/bookings`) require an `Idempotency-Key`
+    header, a client-generated UUID, new for each logical attempt.
+
+    - Same key + same body: StudyNook returns the stored outcome of the first
+      attempt (success or error) instead of doing the work again, and adds
+      `Idempotency-Replayed: true`.
+    - Same key + different body: rejected with `422 IDEMPOTENCY_KEY_REUSED`.
+    - Keys are scoped to the calling user and kept for 24 hours.
+
+    `DELETE` is naturally idempotent and needs no key. `GET` changes nothing.
+
+    ## Error model
+    Every error has the same shape (see the `Error` schema). Programs should
+    branch on `error.code`, never on `error.message`, which may be reworded.
+
+    | Status | Code | Meaning | Retry? |
+    |---|---|---|---|
+    | 401 | `UNAUTHENTICATED` | Missing, expired or invalid token | After getting a new token |
+    | 401 | `INVALID_CREDENTIALS` | Wrong email or password | No |
+    | 403 | `FORBIDDEN` | Valid token, wrong role for this operation | No |
+    | 404 | `SESSION_NOT_FOUND` | No such session, or not yours to see | No |
+    | 404 | `BOOKING_NOT_FOUND` | No such booking, or not yours | No |
+    | 409 | `SESSION_FULL` | No seats left | No |
+    | 409 | `ALREADY_BOOKED` | You already hold a seat in this session | No |
+    | 409 | `TIME_CONFLICT` | You hold a booking that overlaps this session | No |
+    | 422 | `VALIDATION_FAILED` | Request breaks the contract or a business rule | No |
+    | 422 | `IDEMPOTENCY_KEY_REUSED` | Key already used with a different body | No |
+    | 500 | `INTERNAL_ERROR` | Unexpected server fault | Yes, with the same key |
+    | 503 | `SERVICE_UNAVAILABLE` | Not ready (e.g. database unreachable) | Yes, with backoff |
+
+    New codes may be added in later versions. Clients must treat a code they
+    don't recognise as not retryable.
+
+    ## Compatibility policy
+    Response objects may gain new fields in later minor versions. Clients
+    must ignore fields they don't recognise.
+
+servers:
+  - url: http://localhost:8080
+    description: Local development (Docker Compose)
+
+tags:
+  - name: Auth
+    description: Getting an access token
+  - name: Sessions
+    description: Publishing and browsing tutoring sessions
+  - name: Bookings
+    description: Booking and cancelling seats
+
+security:
+  - bearerAuth: []
+
+paths:
+  /auth/token:
+    post:
+      tags: [Auth]
+      operationId: createToken
+      summary: Log in and receive an access token
+      description: |
+        Exchanges an email and password for a signed token valid for one hour.
+        This sits outside the six core operations; in production the
+        university's single sign-on would issue tokens instead.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenRequest'
+      responses:
+        '200':
+          description: Credentials accepted
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '401':
+          $ref: '#/components/responses/InvalidCredentials'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /sessions:
+    post:
+      tags: [Sessions]
+      operationId: createSession
+      summary: Publish a tutoring session
+      description: |
+        Tutors only. The tutor is taken from the token.
+        Business rules (checked in the service layer): `endsAt` must be after
+        `startsAt`, and `startsAt` must be in the future.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewSession'
+      responses:
+        '201':
+          description: Session created (or replayed from an earlier attempt with the same key)
+          headers:
+            Location:
+              description: URL of the new session's roster
+              schema:
+                type: string
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+            Idempotency-Replayed:
+              $ref: '#/components/headers/IdempotencyReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    get:
+      tags: [Sessions]
+      operationId: listSessions
+      summary: List upcoming sessions
+      description: Any logged-in user. Returns sessions that have not started yet, soonest first.
+      parameters:
+        - name: course
+          in: query
+          required: false
+          description: Only sessions for this course code
+          schema:
+            $ref: '#/components/schemas/CourseCode'
+        - name: open
+          in: query
+          required: false
+          description: If true, only sessions with at least one seat left
+          schema:
+            type: boolean
+            default: false
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: Matching sessions
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionList'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Client-generated UUID identifying one logical attempt. Reuse it on retries.
+      schema:
+        type: string
+        format: uuid
+    RequestId:
+      name: X-Request-ID
+      in: header
+      required: false
+      description: Optional correlation ID. Generated by the server if missing.
+      schema:
+        type: string
+        maxLength: 100
+
+  headers:
+    RequestId:
+      description: Correlation ID for this request
+      schema:
+        type: string
+    IdempotencyReplayed:
+      description: Present and `true` when the response is a stored outcome from an earlier attempt
+      schema:
+        type: string
+        enum: ['true']
+
+  responses:
+    Unauthenticated:
+      description: Missing, expired or invalid token
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: UNAUTHENTICATED
+              message: Token is missing, expired or invalid.
+              correlationId: c1a4e0f2-8b7d-4f3e-a9d1-2e6b5c8f0a44
+    InvalidCredentials:
+      description: Wrong email or password
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: INVALID_CREDENTIALS
+              message: Email or password is incorrect.
+              correlationId: c1a4e0f2-8b7d-4f3e-a9d1-2e6b5c8f0a44
+    Forbidden:
+      description: Valid token, but the caller's role may not perform this operation
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: FORBIDDEN
+              message: Only tutors can publish sessions.
+              correlationId: c1a4e0f2-8b7d-4f3e-a9d1-2e6b5c8f0a44
+    ValidationFailed:
+      description: The request breaks the contract or a business rule
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: VALIDATION_FAILED
+              message: capacity must be between 1 and 8.
+              correlationId: c1a4e0f2-8b7d-4f3e-a9d1-2e6b5c8f0a44
+    InternalError:
+      description: Unexpected server fault. Never includes a stack trace.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: INTERNAL_ERROR
+              message: Something went wrong. Quote the correlation ID when reporting it.
+              correlationId: c1a4e0f2-8b7d-4f3e-a9d1-2e6b5c8f0a44
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, correlationId]
+          properties:
+            code:
+              type: string
+              description: Stable, machine-readable code. See the error table in the API description.
+              example: SESSION_FULL
+            message:
+              type: string
+              description: Human-readable explanation. May change; do not parse it.
+            correlationId:
+              type: string
+
+    TokenRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          minLength: 1
+          maxLength: 200
+
+    TokenResponse:
+      type: object
+      required: [accessToken, tokenType, expiresIn]
+      properties:
+        accessToken:
+          type: string
+        tokenType:
+          type: string
+          enum: [Bearer]
+        expiresIn:
+          type: integer
+          description: Seconds until the token expires
+          example: 3600
+
+    CourseCode:
+      type: string
+      pattern: '^[A-Z]{3,4}[0-9]{3}$'
+      example: COMP248
+
+    NewSession:
+      type: object
+      additionalProperties: false
+      required: [course, topic, startsAt, endsAt, capacity]
+      properties:
+        course:
+          $ref: '#/components/schemas/CourseCode'
+        topic:
+          type: string
+          minLength: 1
+          maxLength: 200
+          example: Recursion and stack frames
+        startsAt:
+          type: string
+          format: date-time
+          example: '2026-11-20T18:00:00Z'
+        endsAt:
+          type: string
+          format: date-time
+          example: '2026-11-20T19:00:00Z'
+        capacity:
+          type: integer
+          minimum: 1
+          maximum: 8
+          example: 6
+
+    Session:
+      type: object
+      required: [id, tutor, course, topic, startsAt, endsAt, capacity, seatsRemaining, createdAt]
+      properties:
+        id:
+          type: integer
+          example: 42
+        tutor:
+          $ref: '#/components/schemas/TutorSummary'
+        course:
+          $ref: '#/components/schemas/CourseCode'
+        topic:
+          type: string
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+        capacity:
+          type: integer
+          minimum: 1
+          maximum: 8
+        seatsRemaining:
+          type: integer
+          minimum: 0
+          maximum: 8
+        createdAt:
+          type: string
+          format: date-time
+
+    TutorSummary:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: integer
+          example: 7
+        name:
+          type: string
+          example: Sam Rivera
+
+    SessionList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Session'
