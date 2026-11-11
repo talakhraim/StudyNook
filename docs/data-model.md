@@ -97,7 +97,7 @@ All run at PostgreSQL's default isolation level (read committed). Correctness
 comes from explicit row locks, not from a stricter isolation level.
 
 **Lock order rule:** when a transaction locks more than one row, it always locks
-the student's `users` row first, then the `sessions` row. A fixed order
+the `sessions` row first, then the student's `users` row. A fixed order
 prevents deadlocks.
 
 ### Book a seat (`POST /sessions/{id}/bookings`)
@@ -111,8 +111,8 @@ One transaction:
      duplicate-key error.
    - On a duplicate: roll back, read the stored row, and replay it. If its
      `request_hash` differs, return `422 IDEMPOTENCY_KEY_REUSED` instead.
-2. `SELECT ... FOR UPDATE` the student's `users` row.
-3. `SELECT ... FOR UPDATE` the `sessions` row. Missing → `404 SESSION_NOT_FOUND`.
+2. `SELECT ... FOR UPDATE` the `sessions` row. Missing → `404 SESSION_NOT_FOUND`.
+3. `SELECT ... FOR UPDATE` the student's `users` row.
 4. Session already started (`starts_at <= now()`) → `422 VALIDATION_FAILED`.
 5. Student already has a `CONFIRMED` booking here → `409 ALREADY_BOOKED`.
 6. Student has a `CONFIRMED` booking whose session overlaps
@@ -123,7 +123,7 @@ One transaction:
    and reminder rows into `outbox`, in the same transaction.)
 9. Store the final status and body on the idempotency row, then `COMMIT`.
 
-Error outcomes from steps 3–7 are also stored in step 9 and committed, so a
+Error outcomes from steps 2–7 are also stored in step 9 and committed, so a
 retry with the same key replays the same error.
 
 The response columns are nullable only because step 1 inserts the row before
