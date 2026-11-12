@@ -7,8 +7,11 @@ It then shuts down the server and the database safely.
 
 import { loadConfig } from "./config.js";
 import { createDatabase } from "./data-source/knex.js";
+import { KnexSessionRepository } from "./data-source/session-repository.js";
 import { migrateLatest } from "./data-source/setup.js";
+import { KnexUserRepository } from "./data-source/user-repository.js";
 import { createApp } from "./interface/app.js";
+import { StudyNookService } from "./service/studynook.js";
 
 const config = loadConfig();
 const database = createDatabase(config.databaseUrl);
@@ -23,8 +26,12 @@ try {
   throw error;
 }
 
-// Create the app
-const app = createApp();
+// Wire the database into the service, then hand that service to HTTP.
+const studynook = new StudyNookService(
+  new KnexUserRepository(database),
+  new KnexSessionRepository(database),
+);
+const app = createApp(studynook);
 // Create the server and listen on the port.
 const server = app.listen(config.port, () => {
   console.log(
