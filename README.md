@@ -56,7 +56,16 @@ cp .env.example .env
 docker compose up --build
 ```
 
-That starts PostgreSQL 16 and the API. The API listens on http://localhost:8080. Compose sets `NODE_ENV=production` and does not set `DEBUG`. The process reads `DATABASE_URL`, `JWT_SECRET`, and the other settings from the environment. The image does not contain `.env`.
+That starts PostgreSQL 16 and the API. On startup the API applies Knex migrations, so an empty database gets `users`, `sessions`, and `bookings`. The API listens on http://localhost:8080. Compose sets `NODE_ENV=production` and does not set `DEBUG`. The process reads `DATABASE_URL`, `JWT_SECRET`, and the other settings from the environment. The image does not contain `.env`.
+
+Demo accounts are not inserted automatically. With Postgres running and `.env` filled in:
+
+```bash
+npm run build
+npm run seed
+```
+
+That adds one tutor, `tutor@studynook.test`, and thirty students, `student01@studynook.test` through `student30@studynook.test`. Every demo password is `studynook`, stored as a bcrypt hash. Running the seed again does nothing if any user already exists.
 
 ## Repository layout
 

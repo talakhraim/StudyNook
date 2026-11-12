@@ -7,7 +7,7 @@ All timestamps are `timestamptz` (stored in UTC).
 
 | Migration | When | Adds |
 |---|---|---|
-| `001_initial_schema` | Oct 19–25 | `users`, `sessions`, `bookings`, `idempotency_keys` |
+| `001_initial_schema` | Oct 19–25 | `users`, `sessions`, `bookings` |
 | `002_add_outbox` | Nov 10–16 | `outbox` (confirmation and reminder emails) |
 | `003_add_meeting_url` | Nov 23–29 | nullable `sessions.meeting_url` (contract v1.1) |
 
@@ -66,6 +66,8 @@ Extra rules:
 Cancelling updates the row; bookings are never deleted.
 
 ### `idempotency_keys`
+
+Not created by `001_initial_schema`. This table arrives with the idempotency work.
 
 | Column | Type | Rules |
 |---|---|---|
