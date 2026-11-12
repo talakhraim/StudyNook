@@ -19,6 +19,7 @@ export type ScheduledSession = {
 // A repository for users.
 export interface UserRepository {
   findById(id: number): Promise<User | null>;
+  passwordMatches(email: string, password: string): Promise<User | null>;
 }
 
 // A repository for sessions.
