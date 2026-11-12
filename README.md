@@ -64,6 +64,8 @@ That starts PostgreSQL 16 and the API. The API listens on http://localhost:8080.
 src/index.ts            starts the process and checks the database
 src/config.ts           reads configuration from the environment
 src/interface/          HTTP handlers
+src/domain/             business rules
+src/service/            use cases
 src/data-source/        database client
 docker-compose.yml      Postgres and the API
 openapi.yaml            the published contract
