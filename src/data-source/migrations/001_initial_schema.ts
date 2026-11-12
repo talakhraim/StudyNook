@@ -1,3 +1,10 @@
+/*
+This code creates the initial schema for the database.
+It creates the users table, the sessions table, and the bookings table.
+It creates the indexes for the tables.
+It creates the unique index for the bookings table.
+*/
+
 import type { Knex } from "knex";
 
 export async function up(knex: Knex): Promise<void> {
@@ -11,6 +18,7 @@ export async function up(knex: Knex): Promise<void> {
     table.timestamp("created_at", { useTz: true }).notNullable().defaultTo(knex.fn.now());
   });
 
+  // Ensure that the email is unique and case-insensitive.
   await knex.raw("create unique index users_email_lower_unique on users (lower(email))");
 
   await knex.schema.createTable("sessions", (table) => {
@@ -48,6 +56,7 @@ export async function up(knex: Knex): Promise<void> {
     table.index("student_id", "bookings_student_id");
   });
 
+  // Ensure that a student can only have one confirmed booking per session.
   await knex.raw(`
     create unique index bookings_one_confirmed_per_student
     on bookings (session_id, student_id)
