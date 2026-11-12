@@ -1,4 +1,4 @@
-openapi: 3.0.3
+openapi: 3.1.0
 
 info:
   title: StudyNook API
@@ -18,17 +18,21 @@ info:
     it as `correlationId`, so a caller can quote it when reporting a problem.
 
     ## Idempotency
-    Operations that create something (`POST /sessions`,
-    `POST /sessions/{sessionId}/bookings`) require an `Idempotency-Key`
-    header, a client-generated UUID, new for each logical attempt.
+    Creating a session or a booking is neither safe nor naturally idempotent:
+    repeating it takes another session or another seat. Those two operations
+    require an `Idempotency-Key` header, a client-generated UUID that names
+    one attempt. A timed-out caller must retry with the same key. A fresh key
+    is a new attempt and can create a second session or booking.
 
     - Same key + same body: StudyNook returns the stored outcome of the first
-      attempt (success or error) instead of doing the work again, and adds
-      `Idempotency-Replayed: true`.
+      attempt, success or error, and adds `Idempotency-Replayed: true`.
+      The work is not done again.
     - Same key + different body: rejected with `422 IDEMPOTENCY_KEY_REUSED`.
     - Keys are scoped to the calling user and kept for 24 hours.
 
-    `DELETE` is naturally idempotent and needs no key. `GET` changes nothing.
+    `GET` is safe. `DELETE /bookings/{bookingId}` is idempotent and needs no
+    key: cancelling twice leaves the booking cancelled. `POST /auth/token`
+    is neither; a repeat issues a new token.
 
     ## Error model
     Every error has the same shape (see the `Error` schema). Programs should
@@ -53,8 +57,12 @@ info:
     don't recognise as not retryable.
 
     ## Compatibility policy
-    Response objects may gain new fields in later minor versions. Clients
-    must ignore fields they don't recognise.
+    Request bodies set `additionalProperties: false`. An unknown request field
+    is `422 VALIDATION_FAILED`. Response objects do not. A later minor version
+    may add response fields, and clients must ignore fields they don't
+    recognise. v1.1 adds optional `meetingUrl` on sessions this way.
+
+    Schemas in this file are JSON Schema (2020-12), as used by OpenAPI 3.1.
 
 servers:
   - url: http://localhost:8080
@@ -79,6 +87,8 @@ paths:
       summary: Log in and receive an access token
       description: |
         Exchanges an email and password for a signed token valid for one hour.
+        Neither safe nor idempotent: a repeat with the same body issues a new
+        token. No idempotency key.
         This sits outside the six core operations; in production the
         university's single sign-on would issue tokens instead.
       security: []
@@ -106,6 +116,8 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
         '500':
           $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 
   /sessions:
     post:
@@ -114,6 +126,10 @@ paths:
       summary: Publish a tutoring session
       description: |
         Tutors only. The tutor is taken from the token.
+        Neither safe nor naturally idempotent. The `Idempotency-Key` makes one
+        attempt idempotent: the same key and body replay the stored outcome,
+        including a stored error, and do not publish a second session. A
+        timed-out caller must retry with the same key.
         Business rules (checked in the service layer): `endsAt` must be after
         `startsAt`, and `startsAt` must be in the future.
       parameters:
@@ -146,15 +162,20 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '422':
-          $ref: '#/components/responses/ValidationFailed'
+          $ref: '#/components/responses/ValidationOrIdempotency'
         '500':
           $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 
     get:
       tags: [Sessions]
       operationId: listSessions
       summary: List upcoming sessions
-      description: Any logged-in user. Returns sessions that have not started yet, soonest first.
+      description: |
+        Safe. Any logged-in user. Returns sessions that have not started yet,
+        soonest first. The query only narrows the collection; it never
+        performs an action.
       parameters:
         - name: course
           in: query
@@ -186,6 +207,8 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
         '500':
           $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 
   /sessions/{sessionId}/bookings:
     post:
@@ -194,6 +217,12 @@ paths:
       summary: Book one seat in a session
       description: |
         Students only. The student is taken from the token.
+
+        Neither safe nor naturally idempotent: each new attempt takes a seat.
+        The `Idempotency-Key` makes one attempt idempotent. The same key and
+        body replay the stored outcome, including a stored `409` or `422`,
+        and do not take a second seat. A timed-out caller must retry with the
+        same key. A fresh key is a new attempt.
 
         This is the contended operation: many students may try to take the
         last seat at the same moment. StudyNook guarantees a session never
@@ -236,10 +265,14 @@ paths:
         '404':
           $ref: '#/components/responses/SessionNotFound'
         '409':
-          description: The seat could not be booked
+          description: |
+            The seat could not be booked. Not retryable as a new attempt.
+            A replay of a stored attempt also sends `Idempotency-Replayed: true`.
           headers:
             X-Request-ID:
               $ref: '#/components/headers/RequestId'
+            Idempotency-Replayed:
+              $ref: '#/components/headers/IdempotencyReplayed'
           content:
             application/json:
               schema:
@@ -264,9 +297,11 @@ paths:
                       message: You have another booking at this time.
                       correlationId: c1a4e0f2-8b7d-4f3e-a9d1-2e6b5c8f0a44
         '422':
-          $ref: '#/components/responses/ValidationFailed'
+          $ref: '#/components/responses/ValidationOrIdempotency'
         '500':
           $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 
   /bookings/{bookingId}:
     delete:
@@ -278,8 +313,10 @@ paths:
         else's booking answers `404`, so its existence is not revealed.
         Cancelling frees the seat.
 
-        Naturally idempotent: cancelling an already-cancelled booking returns
-        `200` with the same cancelled booking and changes nothing.
+        Idempotent, and not safe: it changes a confirmed booking to cancelled,
+        and doing it again leaves that same cancelled booking. No idempotency
+        key. Cancelling an already-cancelled booking returns `200` with the
+        same cancelled booking and changes nothing.
         Business rule: a booking cannot be cancelled once its session has
         started (`422`).
       parameters:
@@ -305,13 +342,17 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
         '500':
           $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 
   /me/bookings:
     get:
       tags: [Bookings]
       operationId: listMyBookings
       summary: List your own bookings
-      description: Students only. Returns the caller's bookings, including cancelled ones, soonest session first.
+      description: |
+        Safe. Students only. Returns the caller's bookings, including
+        cancelled ones, soonest session first.
       parameters:
         - $ref: '#/components/parameters/RequestId'
       responses:
@@ -330,6 +371,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 
   /sessions/{sessionId}/roster:
     get:
@@ -337,10 +380,10 @@ paths:
       operationId: getRoster
       summary: See who is booked into your session
       description: |
-        Tutors only, and only for sessions they own. Another tutor's session
-        answers `404`. Lists confirmed bookings, including each student's
-        email status, so the tutor can follow up by hand when an email
-        failed for good (`FAILED`).
+        Safe. Tutors only, and only for sessions they own. Another tutor's
+        session answers `404`. Lists confirmed bookings, including each
+        student's email status, so the tutor can follow up by hand when an
+        email failed for good (`FAILED`).
       parameters:
         - $ref: '#/components/parameters/SessionId'
         - $ref: '#/components/parameters/RequestId'
@@ -364,6 +407,8 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
         '500':
           $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 
 components:
   securitySchemes:
@@ -500,6 +545,34 @@ components:
               code: VALIDATION_FAILED
               message: capacity must be between 1 and 8.
               correlationId: c1a4e0f2-8b7d-4f3e-a9d1-2e6b5c8f0a44
+    ValidationOrIdempotency:
+      description: |
+        `VALIDATION_FAILED` means the request breaks the contract or a business
+        rule. `IDEMPOTENCY_KEY_REUSED` means this key was already used with a
+        different body. Neither is retryable as-is. A replay of a stored
+        outcome also sends `Idempotency-Replayed: true`.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Idempotency-Replayed:
+          $ref: '#/components/headers/IdempotencyReplayed'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            validationFailed:
+              value:
+                error:
+                  code: VALIDATION_FAILED
+                  message: capacity must be between 1 and 8.
+                  correlationId: c1a4e0f2-8b7d-4f3e-a9d1-2e6b5c8f0a44
+            idempotencyKeyReused:
+              value:
+                error:
+                  code: IDEMPOTENCY_KEY_REUSED
+                  message: This idempotency key was already used with a different body.
+                  correlationId: c1a4e0f2-8b7d-4f3e-a9d1-2e6b5c8f0a44
     InternalError:
       description: Unexpected server fault. Never includes a stack trace.
       headers:
@@ -513,6 +586,23 @@ components:
             error:
               code: INTERNAL_ERROR
               message: Something went wrong. Quote the correlation ID when reporting it.
+              correlationId: c1a4e0f2-8b7d-4f3e-a9d1-2e6b5c8f0a44
+    ServiceUnavailable:
+      description: |
+        The service cannot accept traffic, for example because the database
+        is unreachable. Retry later, with backoff. A retry of a create uses
+        the same idempotency key.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: SERVICE_UNAVAILABLE
+              message: StudyNook cannot accept traffic right now.
               correlationId: c1a4e0f2-8b7d-4f3e-a9d1-2e6b5c8f0a44
 
   schemas:
@@ -694,8 +784,10 @@ components:
           description: New values may be added later.
           enum: [CONFIRMED, CANCELLED]
         note:
-          type: string
-          nullable: true
+          anyOf:
+            - type: string
+              maxLength: 500
+            - type: "null"
         confirmationEmail:
           $ref: '#/components/schemas/EmailStatus'
         reminderEmail:
@@ -704,9 +796,10 @@ components:
           type: string
           format: date-time
         cancelledAt:
-          type: string
-          format: date-time
-          nullable: true
+          anyOf:
+            - type: string
+              format: date-time
+            - type: "null"
 
     BookingCreated:
       allOf:
@@ -751,8 +844,10 @@ components:
         student:
           $ref: '#/components/schemas/StudentSummary'
         note:
-          type: string
-          nullable: true
+          anyOf:
+            - type: string
+              maxLength: 500
+            - type: "null"
         bookedAt:
           type: string
           format: date-time
