@@ -6,7 +6,7 @@ It then shuts down the server and the database safely.
 */
 
 import { loadConfig } from "./config.js";
-import { createDatabase } from "./data-source/knex.js";
+import { createDatabase, databaseAcceptsTraffic } from "./data-source/knex.js";
 import { KnexSessionRepository } from "./data-source/session-repository.js";
 import { migrateLatest } from "./data-source/setup.js";
 import { KnexUserRepository } from "./data-source/user-repository.js";
@@ -21,7 +21,12 @@ try {
   await database.raw("select 1");
   await migrateLatest(database);
 } catch (error) {
-  console.error("database is not reachable");
+  console.error(
+    JSON.stringify({
+      message: "database is not reachable",
+      error: error instanceof Error ? error.message : String(error),
+    }),
+  );
   await database.destroy();
   throw error;
 }
@@ -31,7 +36,10 @@ const studynook = new StudyNookService(
   new KnexUserRepository(database),
   new KnexSessionRepository(database),
 );
-const app = createApp(studynook, { jwtSecret: config.jwtSecret });
+const app = createApp(studynook, {
+  jwtSecret: config.jwtSecret,
+  databaseAcceptsTraffic: () => databaseAcceptsTraffic(database),
+});
 // Create the server and listen on the port.
 const server = app.listen(config.port, () => {
   console.log(

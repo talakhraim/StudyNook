@@ -1,15 +1,37 @@
 /*
-Shared HTTP translation: the correlation id and the error body.
+Shared HTTP translation: the correlation id, the request log, and the error body.
 */
 
 import { randomUUID } from "node:crypto";
-import type { Request, Response } from "express";
+import type { NextFunction, Request, Response } from "express";
 
 // Assigns a correlation id to the response.
 export function assignCorrelationId(request: Request, response: Response): void {
   const sent = request.header("x-request-id");
   const correlationId = sent && sent.length > 0 && sent.length <= 100 ? sent : randomUUID();
   response.setHeader("X-Request-ID", correlationId);
+}
+
+/**
+ * Writes one JSON line when the response finishes.
+ * The line carries the same correlation id as the response. The body and the
+ * Authorization header are left out, so a password or a token is never logged.
+ */
+export function logRequest(request: Request, response: Response, next: NextFunction): void {
+  const started = Date.now();
+  response.on("finish", () => {
+    console.log(
+      JSON.stringify({
+        message: "request",
+        correlationId: response.getHeader("X-Request-ID"),
+        method: request.method,
+        path: request.originalUrl.split("?")[0],
+        status: response.statusCode,
+        durationMs: Date.now() - started,
+      }),
+    );
+  });
+  next();
 }
 
 // Sends an error response with the correlation id.

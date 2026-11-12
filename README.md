@@ -73,7 +73,7 @@ npm run build
 node --env-file=.env dist/index.js
 ```
 
-The log says `"nodeEnv":"development"`. `curl http://localhost:8080/` returns `{"service":"studynook"}`. Open http://localhost:8080/docs to send the operations from the browser. `npm start` does not load `.env`, so use the `node --env-file` command above.
+The log says `"nodeEnv":"development"`. Each request then adds one JSON line with its correlation id, method, path, and status. `curl http://localhost:8080/` returns `{"service":"studynook"}`. `curl http://localhost:8080/health/live` reports the process, and `curl http://localhost:8080/health/ready` reports whether Postgres accepts a query. Open http://localhost:8080/docs to send the operations from the browser. `npm start` does not load `.env`, so use the `node --env-file` command above.
 
 ### Seed the demo accounts
 

@@ -8,9 +8,10 @@ info:
     lets students book and cancel seats in them.
 
     ## Authentication
-    Every operation except `POST /auth/token` needs a bearer token:
-    `Authorization: Bearer <token>`. The caller's identity and role always
-    come from the token, never from the request body.
+    Every operation except `POST /auth/token`, `GET /health/live`, and
+    `GET /health/ready` needs a bearer token: `Authorization: Bearer <token>`.
+    The caller's identity and role always come from the token, never from
+    the request body.
 
     ## Correlation IDs
     Callers may send `X-Request-ID`. If they don't, StudyNook generates one.
@@ -69,6 +70,8 @@ servers:
     description: Local development (Docker Compose)
 
 tags:
+  - name: Health
+    description: Whether the process is running and can reach the database
   - name: Auth
     description: Getting an access token
   - name: Sessions
@@ -80,6 +83,54 @@ security:
   - bearerAuth: []
 
 paths:
+  /health/live:
+    get:
+      tags: [Health]
+      operationId: healthLive
+      summary: Report whether the process is running
+      description: |
+        Answers while this process can handle a request. It does not check
+        the database. No token.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The process is running
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+              example:
+                status: live
+  /health/ready:
+    get:
+      tags: [Health]
+      operationId: healthReady
+      summary: Report whether the database accepts traffic
+      description: |
+        Answers when Postgres accepts a query. A database that cannot be
+        reached is `503 SERVICE_UNAVAILABLE`. No token.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The database accepts traffic
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+              example:
+                status: ready
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /auth/token:
     post:
       tags: [Auth]
@@ -624,6 +675,15 @@ components:
             correlationId:
               type: string
 
+    HealthStatus:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          description: live when the process is up, ready when the database accepts a query.
+          enum: [live, ready]
     TokenRequest:
       type: object
       additionalProperties: false
