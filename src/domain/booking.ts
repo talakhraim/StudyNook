@@ -1,0 +1,76 @@
+/*
+One student's seat in a session.
+cancel() is the only way a confirmed seat is released.
+*/
+
+import { DomainError } from "./error.js";
+
+// --- Types -------------------------------------------------------------------
+
+export type BookingStatus = "CONFIRMED" | "CANCELLED";
+
+// --- Booking -----------------------------------------------------------------
+
+export class Booking {
+  private constructor(
+    readonly id: number | null,
+    readonly sessionId: number,
+    readonly studentId: number,
+    private status: BookingStatus,
+    readonly note: string | null,
+    readonly createdAt: Date,
+    private cancelledAt: Date | null,
+  ) {}
+
+  // --- Creating and restoring ---
+
+  /**
+   * Makes a confirmed booking that has not been saved. A note longer than
+   * 500 characters throws INVALID_NOTE.
+   */
+  static confirmed(sessionId: number, studentId: number, note: string | null, at: Date): Booking {
+    if (note !== null && note.length > 500) {
+      throw new DomainError("INVALID_NOTE", "A booking note must be 500 characters or fewer.");
+    }
+    return new Booking(null, sessionId, studentId, "CONFIRMED", note, at, null);
+  }
+
+  // Form a booking object pulled from a row in the database.
+  static restore(
+    id: number,
+    sessionId: number,
+    studentId: number,
+    status: BookingStatus,
+    note: string | null,
+    createdAt: Date,
+    cancelledAt: Date | null,
+  ): Booking {
+    return new Booking(id, sessionId, studentId, status, note, createdAt, cancelledAt);
+  }
+
+  // --- Reading ---
+
+  // Get the current status of the booking.
+  currentStatus(): BookingStatus {
+    return this.status;
+  }
+
+  // Get the time the booking was cancelled.
+  cancelledAtTime(): Date | null {
+    return this.cancelledAt;
+  }
+
+  // --- Helpers -----------------------------------------------------------------
+
+  /**
+   * Marks the booking cancelled and records when. A booking that is already
+   * cancelled stays as it is.
+   */
+  cancel(at: Date): void {
+    if (this.status === "CANCELLED") {
+      return;
+    }
+    this.status = "CANCELLED";
+    this.cancelledAt = at;
+  }
+}

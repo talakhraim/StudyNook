@@ -1,0 +1,126 @@
+/*
+The use cases another interface can call.
+listSessions and publishSession load and save through the repositories.
+The seat count and the session checks stay on the Session object.
+*/
+
+import { DomainError } from "../domain/error.js";
+import type { SessionRepository, UserRepository } from "../domain/repositories.js";
+import { assertCourseCode, Session } from "../domain/session.js";
+import type { Outcome } from "./outcome.js";
+
+// --- Types -------------------------------------------------------------------
+
+// The view of a session built for the client from a session object.
+export type SessionView = {
+  id: number;
+  tutor: { id: number; name: string };
+  course: string;
+  topic: string;
+  startsAt: string;
+  endsAt: string;
+  capacity: number;
+  seatsRemaining: number;
+  createdAt: string;
+};
+
+// The input to publish a new session.
+export type PublishSessionInput = {
+  course: string;
+  topic: string;
+  startsAt: Date;
+  endsAt: Date;
+  capacity: number;
+};
+
+// The input to list sessions.
+export type SessionQuery = {
+  now: Date;
+  course?: string;
+  open?: boolean;
+};
+
+// --- Use cases ---------------------------------------------------------------
+
+export class StudyNookService {
+  constructor(
+    private readonly users: UserRepository,
+    private readonly sessions: SessionRepository,
+  ) {}
+
+  /**
+   * Lists upcoming sessions. A bad course code returns INVALID_COURSE.
+   * When `open` is true, full sessions are left out 
+   * On susccess, a ScheduledSession object is turned into a SessionView object.
+   */
+  async listSessions(query: SessionQuery): Promise<Outcome<SessionView[]>> {
+    if (query.course !== undefined) {
+      try {
+        assertCourseCode(query.course);
+      } catch (error) {
+        return failure(error);
+      }
+    }
+
+    const scheduled = await this.sessions.listUpcoming(query.now, query.course);
+    const views = scheduled
+      .filter((row) => !query.open || row.session.seatsRemaining() > 0)
+      .map((row) => toView(row.session, row.tutorName));
+    return { ok: true, value: views };
+  }
+
+  /**
+   * Publishes a session for a tutor. A missing tutor returns NOT_FOUND.
+   * A bad course, topic, time, or capacity returns that domain code.
+   * On susccess, a Session object is turned into a SessionView object.
+   */
+  async publishSession(tutorId: number, input: PublishSessionInput): Promise<Outcome<SessionView>> {
+    const tutor = await this.users.findById(tutorId);
+    if (!tutor) {
+      return { ok: false, code: "NOT_FOUND", message: "That tutor does not exist." };
+    }
+
+    let session: Session;
+    try {
+      session = Session.create({ tutorId, ...input }); // Create a new session object.
+    } catch (error) {
+      return failure(error);
+    }
+
+    const saved = await this.sessions.insert(session); // Save the session to the database.
+    return { ok: true, value: toView(saved, tutor.name) };
+  }
+}
+
+// --- Helpers -----------------------------------------------------------------
+
+/**
+ * Turns a saved session into the plain view a caller receives.
+ * An unsaved session has no id yet, so this throws.
+ */
+function toView(session: Session, tutorName: string): SessionView {
+  if (session.id === null || session.createdAt === null) {
+    throw new Error("A session view needs a saved session.");
+  }
+  return {
+    id: session.id,
+    tutor: { id: session.tutorId, name: tutorName },
+    course: session.course,
+    topic: session.topic,
+    startsAt: session.startsAt.toISOString(),
+    endsAt: session.endsAt.toISOString(),
+    capacity: session.capacity,
+    seatsRemaining: session.seatsRemaining(),
+    createdAt: session.createdAt.toISOString(),
+  };
+}
+
+/**
+ * Turns a DomainError into a failed Outcome. Any other error is thrown.
+ */
+function failure(error: unknown): Outcome<never> {
+  if (error instanceof DomainError) {
+    return { ok: false, code: error.code, message: error.message };
+  }
+  throw error;
+}

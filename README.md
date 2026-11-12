@@ -100,10 +100,10 @@ That deletes the demo users and their own bookings. A session published by the d
 ```
 src/index.ts            starts the process and checks the database
 src/config.ts           reads configuration from the environment
-src/interface/          HTTP handlers
-src/domain/             business rules
-src/service/            use cases
-src/data-source/        database client
+src/interface/          HTTP. A handler calls a service method and writes the response.
+src/domain/             Session and booking rules. No Express and no Knex.
+src/service/            Use cases. Returns a value or a code, never an HTTP status.
+src/data-source/        Knex client, migrations, and repositories that rebuild domain objects.
 docker-compose.yml      Postgres and the API
 openapi.yaml            the published contract
 ```
