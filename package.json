@@ -17,11 +17,14 @@
     "express": "^5.1.0",
     "jose": "^6.2.17",
     "knex": "^3.1.0",
-    "pg": "^8.16.3"
+    "pg": "^8.16.3",
+    "swagger-ui-express": "^5.0.1",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@types/express": "^5.0.3",
     "@types/node": "^24.10.0",
+    "@types/swagger-ui-express": "^4.1.8",
     "typescript": "^5.9.3"
   }
 }
