@@ -4,7 +4,12 @@ It mounts the public login router and the protected session router.
 A handler calls a service method and writes the HTTP response.
 */
 
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import express, { type NextFunction, type Request, type Response } from "express";
+import swaggerUi from "swagger-ui-express";
+import { parse } from "yaml";
 import type { StudyNookService } from "../service/studynook.js";
 import { createAuthRouter } from "./auth-router.js";
 import { createHealthRouter } from "./health-router.js";
@@ -36,6 +41,11 @@ export function createApp(studynook: StudyNookService, options: AppOptions): exp
   app.use("/sessions", createSessionRouter(studynook, options.jwtSecret)); // Mount the session router.
 
   app.use("/health", createHealthRouter(options.databaseAcceptsTraffic)); // Mount the health checks.
+
+  // Swagger UI reads openapi.yaml and lets a browser send the operations.
+  const specPath = join(dirname(fileURLToPath(import.meta.url)), "../../openapi.yaml");
+  const spec = parse(readFileSync(specPath, "utf8")) as Record<string, unknown>;
+  app.use("/docs", swaggerUi.serve, swaggerUi.setup(spec, { customSiteTitle: "StudyNook" }));
 
   // Any path that no router handled gets the JSON error shape, not Express's HTML page.
   app.use((_request: Request, response: Response) => {
