@@ -1,5 +1,6 @@
 /*
-GET /sessions and POST /sessions. Every route on this router requires a bearer token.
+GET /sessions, POST /sessions and POST /sessions/{sessionId}/bookings.
+Every route on this router requires a bearer token.
 Each handler reads the request, calls one service method, and writes the response.
 The caller (id and role) comes from the verified token in response.locals.caller.
 */
@@ -16,6 +17,7 @@ export function createSessionRouter(studynook: StudyNookService, jwtSecret: stri
   router.use(requireCaller(jwtSecret));
   router.get("/", (request, response) => listSessions(studynook, request, response)); // List sessions based on the query parameters.
   router.post("/", (request, response) => publishSession(studynook, request, response)); // Publish a session (tutors only).
+  router.post("/:sessionId/bookings", (request, response) => bookSeat(studynook, request, response)); // Book a seat (students only).
   return router;
 }
 
@@ -101,4 +103,49 @@ function readNewSession(
     return "capacity is a required number.";
   }
   return { course, topic, startsAt: new Date(startsAt), endsAt: new Date(endsAt), capacity };
+}
+
+// Books one seat for the calling student.
+async function bookSeat(studynook: StudyNookService, request: Request, response: Response): Promise<void> {
+  const sessionId = Number(request.params.sessionId);
+  if (!Number.isInteger(sessionId) || sessionId < 1) {
+    sendError(response, 422, "VALIDATION_FAILED", "sessionId must be a positive whole number.");
+    return;
+  }
+  const note = readBookingNote(request.body);
+  if (typeof note === "object" && note !== null) {
+    sendError(response, 422, "VALIDATION_FAILED", note.error);
+    return;
+  }
+
+  const caller = response.locals.caller as AccessCaller;
+  const booked = await studynook.bookSeat(caller, sessionId, note);
+  if (!booked.ok) {
+    sendFailure(response, booked);
+    return;
+  }
+  response.status(201).json(booked.value);
+}
+
+// Reads the optional NewBooking body. The only allowed field is `note`, so a caller
+// cannot book on behalf of someone else by sending a studentId.
+function readBookingNote(body: unknown): string | null | { error: string } {
+  if (body === undefined || body === null) {
+    return null;
+  }
+  if (typeof body !== "object" || Array.isArray(body)) {
+    return { error: "Request body must be an object." };
+  }
+  const record = body as Record<string, unknown>;
+  const unknownField = Object.keys(record).find((key) => key !== "note");
+  if (unknownField) {
+    return { error: `Request body has an unknown field: ${unknownField}.` };
+  }
+  if (record.note === undefined || record.note === null) {
+    return null;
+  }
+  if (typeof record.note !== "string") {
+    return { error: "note must be a string." };
+  }
+  return record.note;
 }
