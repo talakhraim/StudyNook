@@ -49,13 +49,22 @@ handle correctly. No session is ever overbooked.
 
 ## Setup and run
 
-> To be completed once the service is runnable. The target is a single documented
-> command using Docker Compose.
+Copy the example environment and replace every `CHANGE_ME`. The password in `DATABASE_URL` must match `POSTGRES_PASSWORD`. Never commit `.env`.
 
-1. Clone the repository.
-2. Copy `.env.example` to `.env` and fill in real values. Never commit `.env`.
-3. _Run instructions coming soon._
+```bash
+cp .env.example .env
+docker compose up --build
+```
+
+That starts PostgreSQL 16 and the API. The API listens on http://localhost:8080. Compose sets `NODE_ENV=production` and does not set `DEBUG`. The process reads `DATABASE_URL`, `JWT_SECRET`, and the other settings from the environment. The image does not contain `.env`.
 
 ## Repository layout
 
-_To be documented as the project structure is created._
+```
+src/index.ts            starts the process and checks the database
+src/config.ts           reads configuration from the environment
+src/interface/          HTTP handlers
+src/data-source/        database client
+docker-compose.yml      Postgres and the API
+openapi.yaml            the published contract
+```
