@@ -1,0 +1,125 @@
+# Three checks on every pull request and on main:
+# the project builds, the health endpoints answer, and the race script holds at 8 seats.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: docker build -t studynook:ci .
+
+  health:
+    name: Health
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: studynook
+          POSTGRES_PASSWORD: ci-password
+          POSTGRES_DB: studynook
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U studynook -d studynook"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Write the CI environment
+        run: |
+          cat > .env <<'EOF'
+          NODE_ENV=development
+          PORT=8080
+          DATABASE_URL=postgres://studynook:ci-password@localhost:5432/studynook
+          JWT_SECRET=ci-jwt-secret
+          EOF
+      - name: Start the API
+        run: nohup node --env-file=.env dist/index.js > api.log 2>&1 &
+      - name: Check liveness and readiness
+        run: |
+          for _ in $(seq 1 30); do
+            if curl -fsS http://localhost:8080/health/ready >/dev/null; then
+              curl -fsS http://localhost:8080/health/live | grep -q '"status":"live"'
+              curl -fsS http://localhost:8080/health/ready | grep -q '"status":"ready"'
+              echo "live and ready"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "API did not become ready"
+          cat api.log
+          exit 1
+
+  race:
+    name: Race
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: studynook
+          POSTGRES_PASSWORD: ci-password
+          POSTGRES_DB: studynook
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U studynook -d studynook"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Write the CI environment
+        run: |
+          cat > .env <<'EOF'
+          NODE_ENV=development
+          PORT=8080
+          DATABASE_URL=postgres://studynook:ci-password@localhost:5432/studynook
+          JWT_SECRET=ci-jwt-secret
+          EOF
+      - name: Seed the demo accounts
+        run: npm run seed
+      - name: Start the API
+        run: nohup node --env-file=.env dist/index.js > api.log 2>&1 &
+      - name: Wait until the API is ready
+        run: |
+          for _ in $(seq 1 30); do
+            if curl -fsS http://localhost:8080/health/ready >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "API did not become ready"
+          cat api.log
+          exit 1
+      - name: Run the 30-student race
+        run: npm run race
