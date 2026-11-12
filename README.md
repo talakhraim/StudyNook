@@ -53,10 +53,47 @@ Copy the example environment and replace every `CHANGE_ME`. The password in `DAT
 
 ```bash
 cp .env.example .env
+```
+
+### Run everything in Docker
+
+```bash
 docker compose up --build
 ```
 
-That starts PostgreSQL 16 and the API. The API listens on http://localhost:8080. Compose sets `NODE_ENV=production` and does not set `DEBUG`. The process reads `DATABASE_URL`, `JWT_SECRET`, and the other settings from the environment. The image does not contain `.env`.
+That starts PostgreSQL 16 and the API. On startup the API applies Knex migrations, so an empty database gets `users`, `sessions`, and `bookings`. The API listens on http://localhost:8080. Compose sets `NODE_ENV=production` and does not set `DEBUG`. The image does not contain `.env`.
+
+### Run the API locally
+
+Start only Postgres, then run the Node process on your machine. The API reads `DATABASE_URL` from `.env` and connects to `localhost:5432`.
+
+```bash
+docker compose up postgres -d
+npm run build
+node --env-file=.env dist/index.js
+```
+
+The log says `"nodeEnv":"development"`. `curl http://localhost:8080/` returns `{"service":"studynook"}`. `npm start` does not load `.env`, so use the `node --env-file` command above.
+
+### Seed the demo accounts
+
+Demo accounts are not inserted automatically. With Postgres running:
+
+```bash
+npm run build
+npm run seed
+```
+
+That adds one tutor, `tutor@studynook.test`, and thirty students, `student01@studynook.test` through `student30@studynook.test`. Every demo password is `studynook`, stored as a bcrypt hash. Accounts that are already there are left alone. Any other email is never inserted or deleted.
+
+To remove only those demo accounts:
+
+```bash
+npm run build
+npm run seed:clear
+```
+
+That deletes the demo users and their own bookings. A session published by the demo tutor is deleted only when nobody else is still booked in it. Accounts you created under any other email stay.
 
 ## Repository layout
 

@@ -7,14 +7,16 @@ It then shuts down the server and the database safely.
 
 import { loadConfig } from "./config.js";
 import { createDatabase } from "./data-source/knex.js";
+import { migrateLatest } from "./data-source/setup.js";
 import { createApp } from "./interface/app.js";
 
 const config = loadConfig();
 const database = createDatabase(config.databaseUrl);
 
-// Try to connect to the database and if it fails, throw an error.
+// Try to connect to the database + migrate the latest schema and if it fails, throw an error.
 try {
   await database.raw("select 1");
+  await migrateLatest(database);
 } catch (error) {
   console.error("database is not reachable");
   await database.destroy();
