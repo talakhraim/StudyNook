@@ -107,6 +107,10 @@ Each of two rounds publishes a fresh 8-seat session and has all 30 demo students
 
 Booking is protected by pessimistic row locking: one transaction locks the session row, then the student's row (`SELECT ... FOR UPDATE`), counts the confirmed bookings, and only then inserts. See `reserveSeat` in `src/data-source/session-repository.ts`.
 
+### Checks
+
+GitHub Actions runs three jobs on every pull request and on `main`: the TypeScript build and the Docker image, `/health/live` and `/health/ready` against Postgres, and `npm run race`.
+
 ## Repository layout
 
 ```
