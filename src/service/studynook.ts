@@ -7,6 +7,7 @@ The seat count and the session checks stay on the Session object.
 import { DomainError } from "../domain/error.js";
 import type { SessionRepository, UserRepository } from "../domain/repositories.js";
 import { assertCourseCode, Session } from "../domain/session.js";
+import { accessTokenLifetimeSeconds, signAccessToken } from "./tokens.js";
 import type { Outcome } from "./outcome.js";
 
 // --- Types -------------------------------------------------------------------
@@ -22,6 +23,13 @@ export type SessionView = {
   capacity: number;
   seatsRemaining: number;
   createdAt: string;
+};
+
+// The token a successful login returns.
+export type LoginResult = {
+  accessToken: string;
+  tokenType: "Bearer";
+  expiresIn: number;
 };
 
 // The input to publish a new session.
@@ -89,6 +97,22 @@ export class StudyNookService {
 
     const saved = await this.sessions.insert(session); // Save the session to the database.
     return { ok: true, value: toView(saved, tutor.name) };
+  }
+
+  /**
+   * Checks an email and password, then signs a token for that account.
+   * A wrong email and a wrong password both return INVALID_CREDENTIALS.
+   */
+  async login(email: string, password: string, jwtSecret: string): Promise<Outcome<LoginResult>> {
+    const user = await this.users.passwordMatches(email, password);
+    if (!user) {
+      return { ok: false, code: "INVALID_CREDENTIALS", message: "Email or password is incorrect." };
+    }
+    const accessToken = await signAccessToken({ id: user.id, role: user.role }, jwtSecret);
+    return {
+      ok: true,
+      value: { accessToken, tokenType: "Bearer", expiresIn: accessTokenLifetimeSeconds },
+    };
   }
 }
 

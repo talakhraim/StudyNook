@@ -3,9 +3,13 @@ Loads a user row and hands back a User.
 The password hash is not part of that object.
 */
 
+import bcrypt from "bcryptjs";
 import type { Knex } from "knex";
 import { User, type Role } from "../domain/user.js";
 import type { UserRepository } from "../domain/repositories.js";
+
+// Used when the email is missing, so the check takes the same time either way.
+const placeholderHash = "$2b$10$BHV50bdqgbRWs253kGRNXunoSNYwHZlymOvqnaGDafYhYuJPG4AGa";
 
 // --- Row shapes --------------------------------------------------------------
 
@@ -15,6 +19,7 @@ type UserRow = {
   email: string;
   name: string;
   role: string;
+  password_hash: string;
 };
 
 // --- Queries -----------------------------------------------------------------
@@ -29,6 +34,21 @@ export class KnexUserRepository implements UserRepository {
       return null;
     }
     return new User(row.id, row.email, row.name, role(row.role)); // Form a user object from a row in the database.
+  }
+
+  /**
+   * Returns the account when the email and password match.
+   * A wrong email and a wrong password both return null.
+   */
+  async passwordMatches(email: string, password: string): Promise<User | null> {
+    const row = await this.database<UserRow>("users")
+      .whereRaw("lower(email) = ?", [email.toLowerCase()])
+      .first();
+    const matches = await bcrypt.compare(password, row?.password_hash ?? placeholderHash);
+    if (!row || !matches) {
+      return null;
+    }
+    return new User(row.id, row.email, row.name, role(row.role));
   }
 }
 

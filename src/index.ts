@@ -31,7 +31,7 @@ const studynook = new StudyNookService(
   new KnexUserRepository(database),
   new KnexSessionRepository(database),
 );
-const app = createApp(studynook);
+const app = createApp(studynook, { jwtSecret: config.jwtSecret });
 // Create the server and listen on the port.
 const server = app.listen(config.port, () => {
   console.log(
