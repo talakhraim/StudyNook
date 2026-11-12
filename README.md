@@ -95,6 +95,18 @@ npm run seed:clear
 
 That deletes the demo users and their own bookings. A session published by the demo tutor is deleted only when nobody else is still booked in it. Accounts you created under any other email stay.
 
+### Prove there is no overbooking
+
+With the API running and the demo accounts seeded:
+
+```bash
+npm run race
+```
+
+Each of two rounds publishes a fresh 8-seat session and has all 30 demo students book it at the same moment. The correct result, every round, is exactly 8 `201` answers, 22 `409 SESSION_FULL` answers, and `seatsRemaining: 0`. The script exits with an error if a session is ever overbooked. Use `API_URL=http://host:port npm run race` for an API that is not on `localhost:8080`.
+
+Booking is protected by pessimistic row locking: one transaction locks the session row, then the student's row (`SELECT ... FOR UPDATE`), counts the confirmed bookings, and only then inserts. See `reserveSeat` in `src/data-source/session-repository.ts`.
+
 ## Repository layout
 
 ```

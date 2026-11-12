@@ -83,3 +83,51 @@ which still makes two simultaneous cancels of the same booking harmless.
 **Why:** Plausible-sounding concurrency advice was wrong. One less lock means
 less waiting and less deadlock risk. This is exactly the kind of AI output the
 course warns us to check rather than trust.
+
+---
+
+## 5. Reviewing the overnight code before building on it (Nov 12, 2026, milestone)
+
+**What we asked:** Check the repository against the milestone issues before building
+the booking.
+
+**What the AI produced:** A status per issue, and three findings. The important one:
+the server **crashed** when Postgres went down, because the routers started async
+handlers with `void handler(...)`, so a rejected promise had nowhere to go. The
+outline says the service must return a correct error and never crash. It also
+flagged that unknown paths returned Express's HTML error page.
+
+**What we verified / changed:** We reproduced the crash by stopping Postgres during a
+request. The fix: handlers return their promise (Express 5 forwards rejections),
+plus a final handler that logs the error and answers `500 INTERNAL_ERROR` without a
+stack trace, and a JSON `404`. With Postgres stopped again, the server answered 500
+and kept running.
+
+The AI also claimed our data-model document and issue #4 disagreed on lock order.
+When it went to update the document, it found the document already said "session
+row, then student row", the same as the issue. The claim came from reading only
+the heading line, not the sentence under it.
+
+**Why:** The crash was invisible in normal use and would have been easy to miss
+until the TA asked what happens when the database fails.
+
+---
+
+## 6. Proving the race script can actually fail (Nov 12, 2026, issue #4)
+
+**What we asked:** Lock the session row, then the student row, and write the
+30-request script from issue #4.
+
+**What the AI produced:** `reserveSeat` (one transaction: lock session, lock student,
+load bookings, `Session.book()`, insert) and `scripts/race.mjs`, which runs two
+rounds of 30 simultaneous bookings on a fresh 8-seat session.
+
+**What we verified:** With the locks: 8 confirmed and 22 `SESSION_FULL` in every round,
+`seatsRemaining: 0`. Then, to check that the script is not passing by luck, we removed
+the two `FOR UPDATE` calls from the built code and ran it again: **10 confirmed for 8
+seats, `seatsRemaining: -2`**, and the script reported FAIL. With the locks restored
+it passed again.
+
+**Why:** A test that can never fail proves nothing. Seeing it fail without the lock
+is what shows the lock is doing the work.
+

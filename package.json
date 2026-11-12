@@ -6,7 +6,8 @@
     "build": "tsc",
     "start": "node dist/index.js",
     "seed": "node --env-file=.env dist/data-source/seed-script.js",
-    "seed:clear": "node --env-file=.env dist/data-source/seed-script.js --clear"
+    "seed:clear": "node --env-file=.env dist/data-source/seed-script.js --clear",
+    "race": "node scripts/race.mjs"
   },
   "engines": {
     "node": ">=22"
