@@ -12,9 +12,7 @@ import { sendError } from "./http.js";
 export function createSessionRouter(studynook: StudyNookService, jwtSecret: string): express.Router {
   const router = express.Router();
   router.use(requireCaller(jwtSecret));
-  router.get("/", (request, response) => {
-    void listSessions(studynook, request, response); // List sessions based on the query parameters.
-  });
+  router.get("/", (request, response) => listSessions(studynook, request, response)); // List sessions based on the query parameters.
   return router;
 }
 

@@ -10,9 +10,9 @@ import { sendError } from "./http.js";
 // Creates a router for the auth endpoints.
 export function createAuthRouter(studynook: StudyNookService, jwtSecret: string): express.Router {
   const router = express.Router();
-  router.post("/token", (request, response) => {
-    void createToken(studynook, jwtSecret, request, response);
-  });
+  // Returning the promise lets Express 5 catch a failure (e.g. the database is down)
+  // and pass it to the error handler, instead of crashing the process.
+  router.post("/token", (request, response) => createToken(studynook, jwtSecret, request, response));
   return router;
 }
 
