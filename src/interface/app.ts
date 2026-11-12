@@ -7,11 +7,13 @@ A handler calls a service method and writes the HTTP response.
 import express, { type NextFunction, type Request, type Response } from "express";
 import type { StudyNookService } from "../service/studynook.js";
 import { createAuthRouter } from "./auth-router.js";
-import { assignCorrelationId, sendError } from "./http.js";
+import { createHealthRouter } from "./health-router.js";
+import { assignCorrelationId, logRequest, sendError } from "./http.js";
 import { createSessionRouter } from "./session-router.js";
 
 export type AppOptions = {
   jwtSecret: string;
+  databaseAcceptsTraffic: () => Promise<boolean>;
 };
 
 export function createApp(studynook: StudyNookService, options: AppOptions): express.Express {
@@ -22,6 +24,7 @@ export function createApp(studynook: StudyNookService, options: AppOptions): exp
     assignCorrelationId(request, response);
     next(); // Call the next middleware function.
   });
+  app.use(logRequest);
   app.use(express.json({ limit: "16kb" }));
 
   app.get("/", (_request, response) => {
@@ -29,8 +32,10 @@ export function createApp(studynook: StudyNookService, options: AppOptions): exp
   });
 
   app.use("/auth", createAuthRouter(studynook, options.jwtSecret)); // Mount the auth router.
-  
+
   app.use("/sessions", createSessionRouter(studynook, options.jwtSecret)); // Mount the session router.
+
+  app.use("/health", createHealthRouter(options.databaseAcceptsTraffic)); // Mount the health checks.
 
   // Any path that no router handled gets the JSON error shape, not Express's HTML page.
   app.use((_request: Request, response: Response) => {
