@@ -7,7 +7,7 @@ The seat count and the session checks stay on the Session object.
 import { DomainError } from "../domain/error.js";
 import type { SessionRepository, UserRepository } from "../domain/repositories.js";
 import { assertCourseCode, Session } from "../domain/session.js";
-import { accessTokenLifetimeSeconds, signAccessToken } from "./tokens.js";
+import { accessTokenLifetimeSeconds, signAccessToken, type AccessCaller } from "./tokens.js";
 import type { Outcome } from "./outcome.js";
 
 // --- Types -------------------------------------------------------------------
@@ -78,14 +78,21 @@ export class StudyNookService {
   }
 
   /**
-   * Publishes a session for a tutor. A missing tutor returns NOT_FOUND.
+   * Publishes a session for the calling tutor. The caller's id and role come
+   * from the verified token, never from the request body.
+   * A student returns FORBIDDEN. An account that no longer exists returns UNKNOWN_CALLER.
    * A bad course, topic, time, or capacity returns that domain code.
-   * On susccess, a Session object is turned into a SessionView object.
+   * On success, a Session object is turned into a SessionView object.
    */
-  async publishSession(tutorId: number, input: PublishSessionInput): Promise<Outcome<SessionView>> {
+  async publishSession(caller: AccessCaller, input: PublishSessionInput): Promise<Outcome<SessionView>> {
+    // Authorization lives here, in the service layer, so the rule holds for any interface.
+    if (caller.role !== "TUTOR") {
+      return { ok: false, code: "FORBIDDEN", message: "Only tutors can publish sessions." };
+    }
+    const tutorId = caller.id;
     const tutor = await this.users.findById(tutorId);
     if (!tutor) {
-      return { ok: false, code: "NOT_FOUND", message: "That tutor does not exist." };
+      return { ok: false, code: "UNKNOWN_CALLER", message: "This account no longer exists." };
     }
 
     let session: Session;

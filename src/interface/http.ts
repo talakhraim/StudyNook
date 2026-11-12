@@ -19,3 +19,20 @@ export function sendError(response: Response, status: number, code: string, mess
     error: { code, message, correlationId },
   });
 }
+
+// How each failure code from the service maps to the contract's status and code.
+// Rule failures not listed here (INVALID_COURSE, INVALID_TIME, SESSION_ALREADY_STARTED, ...)
+// are a bad request: 422 VALIDATION_FAILED, with the rule's own message.
+const failureStatus: Record<string, { status: number; code: string }> = {
+  UNKNOWN_CALLER: { status: 401, code: "UNAUTHENTICATED" },
+  FORBIDDEN: { status: 403, code: "FORBIDDEN" },
+  SESSION_NOT_FOUND: { status: 404, code: "SESSION_NOT_FOUND" },
+  SESSION_FULL: { status: 409, code: "SESSION_FULL" },
+  ALREADY_BOOKED: { status: 409, code: "ALREADY_BOOKED" },
+};
+
+// Sends a failed Outcome from the service as an HTTP error.
+export function sendFailure(response: Response, failure: { code: string; message: string }): void {
+  const mapped = failureStatus[failure.code] ?? { status: 422, code: "VALIDATION_FAILED" };
+  sendError(response, mapped.status, mapped.code, failure.message);
+}
