@@ -73,7 +73,7 @@ npm run build
 node --env-file=.env dist/index.js
 ```
 
-The log says `"nodeEnv":"development"`. `curl http://localhost:8080/` returns `{"service":"studynook"}`. `npm start` does not load `.env`, so use the `node --env-file` command above.
+The log says `"nodeEnv":"development"`. `curl http://localhost:8080/` returns `{"service":"studynook"}`. Open http://localhost:8080/docs to send the operations from the browser. `npm start` does not load `.env`, so use the `node --env-file` command above.
 
 ### Seed the demo accounts
 
