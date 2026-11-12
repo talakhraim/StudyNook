@@ -17,11 +17,12 @@ export type AppOptions = {
 export function createApp(studynook: StudyNookService, options: AppOptions): express.Express {
   const app = express();
   app.disable("x-powered-by");
-  app.use(express.json({ limit: "16kb" }));
+  // The correlation id comes first, so even a request with a broken JSON body gets one.
   app.use((request, response, next) => {
     assignCorrelationId(request, response);
     next(); // Call the next middleware function.
   });
+  app.use(express.json({ limit: "16kb" }));
 
   app.get("/", (_request, response) => {
     response.status(200).json({ service: "studynook" });
@@ -31,12 +32,27 @@ export function createApp(studynook: StudyNookService, options: AppOptions): exp
   
   app.use("/sessions", createSessionRouter(studynook, options.jwtSecret)); // Mount the session router.
 
-  app.use((error: unknown, _request: Request, response: Response, next: NextFunction) => {
+  // Any path that no router handled gets the JSON error shape, not Express's HTML page.
+  app.use((_request: Request, response: Response) => {
+    sendError(response, 404, "NOT_FOUND", "No such operation.");
+  });
+
+  // Last stop for errors. A bad JSON body is the caller's fault (422). Anything else,
+  // such as the database being down, is logged here and answered with a plain 500:
+  // the caller never sees a stack trace, and the process keeps running.
+  app.use((error: unknown, _request: Request, response: Response, _next: NextFunction) => {
     if (error instanceof SyntaxError) {
       sendError(response, 422, "VALIDATION_FAILED", "Request body must be JSON.");
       return;
     }
-    next(error);
+    console.error(
+      JSON.stringify({
+        message: "unhandled error",
+        correlationId: response.getHeader("X-Request-ID"),
+        error: error instanceof Error ? error.message : String(error),
+      }),
+    );
+    sendError(response, 500, "INTERNAL_ERROR", "Something went wrong. Quote the correlation ID when reporting it.");
   });
 
   return app;

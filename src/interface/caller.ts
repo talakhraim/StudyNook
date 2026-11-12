@@ -10,9 +10,9 @@ import { readAccessToken } from "../service/tokens.js";
 const unauthenticated = "Token is missing, expired or invalid.";
 
 export function requireCaller(jwtSecret: string) {
-  return (request: Request, response: Response, next: NextFunction): void => {
-    void check(jwtSecret, request, response, next);
-  };
+  // Returning the promise lets Express 5 send any failure to the error handler.
+  return (request: Request, response: Response, next: NextFunction): Promise<void> =>
+    check(jwtSecret, request, response, next);
 }
 
 async function check(
