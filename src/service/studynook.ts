@@ -46,14 +46,14 @@ export type BookingView = {
   seatsRemaining: number;
 };
 
-// The token a successful login returns.
+// The token a successful login returns which is what comes back from the login function.
 export type LoginResult = {
   accessToken: string;
   tokenType: "Bearer";
   expiresIn: number;
 };
 
-// The input to publish a new session.
+// The input to publish a new session which are what comes in from the publishSession function.
 export type PublishSessionInput = {
   course: string;
   topic: string;
@@ -62,7 +62,7 @@ export type PublishSessionInput = {
   capacity: number;
 };
 
-// The input to list sessions.
+// The input to list sessionns which are what comes in from the listSessions function.
 export type SessionQuery = {
   now: Date;
   course?: string;
@@ -81,8 +81,10 @@ export class StudyNookService {
    * Lists upcoming sessions. A bad course code returns INVALID_COURSE.
    * When `open` is true, full sessions are left out 
    * On susccess, a ScheduledSession object is turned into a SessionView object.
+   * GET / sessions - List upcoming sessions
    */
   async listSessions(query: SessionQuery): Promise<Outcome<SessionView[]>> {
+    // 1. Check if the course code is valid.
     if (query.course !== undefined) {
       try {
         assertCourseCode(query.course);
@@ -90,11 +92,13 @@ export class StudyNookService {
         return failure(error);
       }
     }
-
+    // 2. List the upcoming sessions.
     const scheduled = await this.sessions.listUpcoming(query.now, query.course);
+    // 3. Filter the sessions to only include open sessions.
     const views = scheduled
       .filter((row) => !query.open || row.session.seatsRemaining() > 0)
       .map((row) => toView(row.session, row.tutorName));
+    // 4. Return the sessions.
     return { ok: true, value: views };
   }
 
@@ -104,26 +108,30 @@ export class StudyNookService {
    * A student returns FORBIDDEN. An account that no longer exists returns UNKNOWN_CALLER.
    * A bad course, topic, time, or capacity returns that domain code.
    * On success, a Session object is turned into a SessionView object.
+   * POST / sessions - tutor publishes a session
    */
   async publishSession(caller: AccessCaller, input: PublishSessionInput): Promise<Outcome<SessionView>> {
-    // Authorization lives here, in the service layer, so the rule holds for any interface.
+    // 1. Check if the caller is a tutor.
     if (caller.role !== "TUTOR") {
       return { ok: false, code: "FORBIDDEN", message: "Only tutors can publish sessions." };
     }
     const tutorId = caller.id;
     const tutor = await this.users.findById(tutorId);
+    // 2. Check if the tutor exists.
     if (!tutor) {
       return { ok: false, code: "UNKNOWN_CALLER", message: "This account no longer exists." };
     }
 
+    // 3. Create a new session object.
     let session: Session;
     try {
       session = Session.create({ tutorId, ...input }); // Create a new session object.
     } catch (error) {
       return failure(error);
     }
-
+    // 4. Save the session to the database.
     const saved = await this.sessions.insert(session); // Save the session to the database.
+    // 5. Return the session as a SessionView object.
     return { ok: true, value: toView(saved, tutor.name) };
   }
 
@@ -133,13 +141,15 @@ export class StudyNookService {
    * SESSION_NOT_FOUND. The domain refuses a started session, a second seat for
    * the same student (ALREADY_BOOKED), and a full session (SESSION_FULL).
    * The locking happens in the repository's reserveSeat transaction.
+   * POST / sessions/{sessionId}/bookings - Reserve a seat
    */
   async bookSeat(caller: AccessCaller, sessionId: number, note: string | null): Promise<Outcome<BookingView>> {
     // Authorization lives here, in the service layer, so the rule holds for any interface.
+    // 1. Check if the caller is a student.
     if (caller.role !== "STUDENT") {
       return { ok: false, code: "FORBIDDEN", message: "Only students can book a seat." };
     }
-
+    // 2. Check if the session exists.
     const now = new Date();
     let reserved;
     try {
@@ -149,22 +159,29 @@ export class StudyNookService {
     } catch (error) {
       return failure(error);
     }
+    // 3. Check if the session was reserved.
     if (!reserved) {
       return { ok: false, code: "SESSION_NOT_FOUND", message: "Session not found." };
     }
+    // 4. Return the booking as a BookingView object.
     return { ok: true, value: toBookingView(reserved.booking, reserved.session, reserved.tutorName) };
   }
 
   /**
    * Checks an email and password, then signs a token for that account.
    * A wrong email and a wrong password both return INVALID_CREDENTIALS.
+   * POST /auth/token - Login a user and get a token
    */
   async login(email: string, password: string, jwtSecret: string): Promise<Outcome<LoginResult>> {
+    // 1. Check if the user exists.
     const user = await this.users.passwordMatches(email, password);
+    // 2. Check if the user exists.
     if (!user) {
       return { ok: false, code: "INVALID_CREDENTIALS", message: "Email or password is incorrect." };
     }
+    // 3. Sign a token for the user.
     const accessToken = await signAccessToken({ id: user.id, role: user.role }, jwtSecret);
+    // 4. Return the token.
     return {
       ok: true,
       value: { accessToken, tokenType: "Bearer", expiresIn: accessTokenLifetimeSeconds },

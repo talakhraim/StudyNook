@@ -9,6 +9,7 @@ import type { Knex } from "knex";
 const demoPassword = "studynook";
 const tutorEmail = "tutor@studynook.test";
 
+// Returns the emails of the demo accounts which are all the same except for the last two digits of the email (student01@studynook.test, student02@studynook.test, etc.).
 export function demoEmails(): string[] {
   return [
     tutorEmail,
@@ -19,6 +20,7 @@ export function demoEmails(): string[] {
   ];
 }
 
+// Seeds the database with demo accounts.
 export async function seed(knex: Knex): Promise<void> {
   const emails = demoEmails();
   const present = new Set(
@@ -41,6 +43,7 @@ export async function seed(knex: Knex): Promise<void> {
   await knex("users").insert(missing);
 }
 
+// Clears the database of demo accounts by getting rid of all bookings, then sessions, and finally users.
 export async function clearDemoAccounts(knex: Knex): Promise<void> {
   const rows = await knex("users").whereIn("email", demoEmails()).select<{ id: number }[]>("id");
   const ids = rows.map((row) => row.id);

@@ -27,7 +27,10 @@ type UserRow = {
 export class KnexUserRepository implements UserRepository {
   constructor(private readonly database: Knex) {}
 
-  // Find a user by their ID.
+  /**
+   * Returns the user when the ID matches.
+   * A wrong ID returns null.
+   */
   async findById(id: number): Promise<User | null> {
     const row = await this.database<UserRow>("users").where({ id }).first();
     if (!row) {
@@ -39,6 +42,7 @@ export class KnexUserRepository implements UserRepository {
   /**
    * Returns the account when the email and password match.
    * A wrong email and a wrong password both return null.
+   * POST /auth/token - Login a user and get a token
    */
   async passwordMatches(email: string, password: string): Promise<User | null> {
     const row = await this.database<UserRow>("users")

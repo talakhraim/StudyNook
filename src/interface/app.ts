@@ -52,9 +52,8 @@ export function createApp(studynook: StudyNookService, options: AppOptions): exp
     sendError(response, 404, "NOT_FOUND", "No such operation.");
   });
 
-  // Last stop for errors. A bad JSON body is the caller's fault (422). Anything else,
-  // such as the database being down, is logged here and answered with a plain 500:
-  // the caller never sees a stack trace, and the process keeps running.
+  // Last stop for errors. A bad JSON body is the caller's fault (422).
+  // If anything else, such as the database being down, is logged here and answered with a plain 500:
   app.use((error: unknown, _request: Request, response: Response, _next: NextFunction) => {
     if (error instanceof SyntaxError) {
       sendError(response, 422, "VALIDATION_FAILED", "Request body must be JSON.");

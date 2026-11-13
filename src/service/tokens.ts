@@ -6,7 +6,7 @@ The signing secret is passed in. It comes from the environment.
 import { SignJWT, jwtVerify } from "jose";
 import type { Role } from "../domain/user.js";
 
-export const accessTokenLifetimeSeconds = 60 * 60;
+export const accessTokenLifetimeSeconds = 3 * 60 * 60;
 
 export type AccessCaller = {
   id: number;
@@ -14,7 +14,7 @@ export type AccessCaller = {
 };
 
 /**
- * Signs a token that carries the user id and role and expires in one hour.
+ * Signs a token that carries the user id and role and expires in three hours.
  */
 export async function signAccessToken(caller: AccessCaller, secret: string): Promise<string> {
   return new SignJWT({ role: caller.role })

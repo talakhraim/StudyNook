@@ -50,12 +50,12 @@ export class Booking {
 
   // --- Reading ---
 
-  // Get the current status of the booking.
+  // Get the current status of the booking which is either CONFIRMED or CANCELLED.
   currentStatus(): BookingStatus {
     return this.status;
   }
 
-  // Get the time the booking was cancelled.
+  // Get the time the booking was cancelled which is either null if the booking is not cancelled or the date and time the booking was cancelled.
   cancelledAtTime(): Date | null {
     return this.cancelledAt;
   }

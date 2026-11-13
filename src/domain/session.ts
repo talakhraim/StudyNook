@@ -67,12 +67,15 @@ export class Session {
    */
   static create(input: NewSessionInput): Session {
     assertCourseCode(input.course); 
+    // Ensure the topic is between 1 and 200 characters.
     if (input.topic.length < 1 || input.topic.length > 200) {
       throw new DomainError("INVALID_TOPIC", "A topic must be 1 to 200 characters.");
     }
+    // Ensure the start and end times are valid dates and the end time is after the start time.
     if (!isDate(input.startsAt) || !isDate(input.endsAt) || input.endsAt <= input.startsAt) {
       throw new DomainError("INVALID_TIME", "A session must end after it starts.");
     }
+    // Ensure the capacity is a whole number between 1 and 8.
     if (!Number.isInteger(input.capacity) || input.capacity < 1 || input.capacity > 8) {
       throw new DomainError("INVALID_CAPACITY", "Capacity must be a whole number from 1 to 8.");
     }
@@ -106,9 +109,7 @@ export class Session {
 
   // --- Rules ---
 
-  /**
-   * Capacity minus confirmed bookings. A cancelled booking does not use a seat.
-   */
+  // Capacity minus confirmed bookings. A cancelled booking does not use a seat.
   seatsRemaining(): number {
     const confirmed = this.bookings.filter((booking) => booking.currentStatus() === "CONFIRMED").length;
     return this.capacity - confirmed;
@@ -131,13 +132,15 @@ export class Session {
     if (alreadyConfirmed) {
       throw new DomainError("ALREADY_BOOKED", "This student already has a seat in this session.");
     }
+    // Ensure the session is not full.
     if (this.seatsRemaining() <= 0) {
       throw new DomainError("SESSION_FULL", "This session is full.");
     }
+    // Ensure the session has an id.
     if (this.id === null) {
       throw new Error("Save the session before booking a seat.");
     }
-    const booking = Booking.confirmed(this.id, studentId, note, at);
+    const booking = Booking.confirmed(this.id, studentId, note, at); // Create a confirmed booking object.
     this.bookings.push(booking);
     return booking;
   }

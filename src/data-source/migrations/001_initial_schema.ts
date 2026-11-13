@@ -48,6 +48,7 @@ export async function up(knex: Knex): Promise<void> {
     table.check("note is null or char_length(note) <= 500", [], "bookings_note_length");
     table.timestamp("created_at", { useTz: true }).notNullable().defaultTo(knex.fn.now());
     table.timestamp("cancelled_at", { useTz: true });
+    // If status is cancelled, cancelled_at must be not null. If status is confirmed, cancelled_at must be null.
     table.check(
       "(status = 'CANCELLED' and cancelled_at is not null) or (status = 'CONFIRMED' and cancelled_at is null)",
       [],

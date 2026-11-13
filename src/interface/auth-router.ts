@@ -38,6 +38,8 @@ async function createToken(
   response.status(200).json(loggedIn.value);
 }
 
+// ---Helper Functions----------------------------------------------------------------------
+
 // Reads the email and password from the request body and returns them as an object.
 function readTokenRequest(body: unknown): { email: string; password: string } | string {
   if (body === null || typeof body !== "object" || Array.isArray(body)) {

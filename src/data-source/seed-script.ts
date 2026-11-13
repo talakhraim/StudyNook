@@ -14,9 +14,11 @@ const database = createDatabase(config.databaseUrl);
 const clearing = process.argv.includes("--clear");
 
 try {
+  // If the --clear flag is passed, clear the database of demo accounts.
   if (clearing) {
     await clearDemoAccounts(database);
-  } else {
+
+  } else { // If the --clear flag is not passed, migrate the latest schema and seed the database with demo accounts.
     await migrateLatest(database);
     await seedDemoAccounts(database);
   }

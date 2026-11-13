@@ -137,7 +137,7 @@ paths:
       operationId: createToken
       summary: Log in and receive an access token
       description: |
-        Exchanges an email and password for a signed token valid for one hour.
+        Exchanges an email and password for a signed token valid for three hours.
         Neither safe nor idempotent: a repeat with the same body issues a new
         token. No idempotency key.
         This sits outside the six core operations; in production the
@@ -710,7 +710,7 @@ components:
         expiresIn:
           type: integer
           description: Seconds until the token expires
-          example: 3600
+          example: 10800
 
     CourseCode:
       type: string
