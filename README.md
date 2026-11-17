@@ -61,7 +61,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-That starts PostgreSQL 16, the API, and Postbox. On startup the API applies Knex migrations, so an empty database gets `users`, `sessions`, `bookings`, and `outbox`. The API listens on http://localhost:8080. Postbox listens on http://localhost:9000 and keeps accepted messages in its own volume. Booking writes the outbox rows and does not call Postbox, so a stopped or slow Postbox does not change the booking. Compose sets `NODE_ENV=production` and does not set `DEBUG`. The image does not contain `.env`.
+That starts PostgreSQL 16, the API, Postbox, and the email worker. On startup the API applies Knex migrations, so an empty database gets `users`, `sessions`, `bookings`, and `outbox`. The API listens on http://localhost:8080. Postbox listens on http://localhost:9000 and keeps accepted messages in its own volume. Booking writes the outbox rows and returns. The worker sends them later. A stopped or slow Postbox does not change the booking. Compose sets `NODE_ENV=production` and does not set `DEBUG`. The image does not contain `.env`.
 
 ### Run the API locally
 
@@ -74,6 +74,21 @@ node --env-file=.env dist/index.js
 ```
 
 The log says `"nodeEnv":"development"`. Each request then adds one JSON line with its correlation id, method, path, and status. `curl http://localhost:8080/` returns `{"service":"studynook"}`. `curl http://localhost:8080/health/live` reports the process, and `curl http://localhost:8080/health/ready` reports whether Postgres accepts a query. Open http://localhost:8080/docs to send the operations from the browser. `npm start` does not load `.env`, so use the `node --env-file` command above.
+
+Start Postbox and the worker in two more terminals when you want the emails to leave the outbox:
+
+```bash
+POSTBOX_FILE=./postbox-data/messages.json node postbox/server.js
+npm run worker
+```
+
+The worker calls Postbox with a timeout and up to 3 attempts. The wait doubles after each failure. That is the stability measure on the foreign call: a slow or down Postbox is not called again immediately, and the booking request never waits on it. After the last failure the email is `FAILED` and the booking stays `CONFIRMED`.
+
+```bash
+npm run email:demo
+```
+
+That books two seats. The first confirmation is sent. Postbox is then told to refuse messages, and the second confirmation becomes `FAILED` while the booking stays `CONFIRMED`. The API, Postbox, the worker, and the demo accounts all have to be running.
 
 ### Seed the demo accounts
 
@@ -120,7 +135,8 @@ src/interface/          HTTP. A handler calls a service method and writes the re
 src/domain/             Session and booking rules. No Express and no Knex.
 src/service/            Use cases. Returns a value or a code, never an HTTP status.
 src/data-source/        Knex client, migrations, and repositories that rebuild domain objects.
-docker-compose.yml      Postgres, the API, and Postbox
+src/worker.ts           sends due outbox rows to Postbox
+docker-compose.yml      Postgres, the API, Postbox, and the email worker
 postbox/                the fake email service, its own container and storage
 openapi.yaml            the published contract
 ```

@@ -1,6 +1,6 @@
 /*
-The two emails a booking queues.
-The booking request only builds these. A later worker is what actually sends them.
+The two emails a booking queues, and how the worker spaces its retries.
+The booking request only builds the emails. The worker is what sends them.
 */
 
 // A reminder is due 24 hours before the session starts.
@@ -54,4 +54,15 @@ export function emailsForBooking(input: BookingEmailInput): QueuedEmail[] {
       sendAfter: new Date(input.startsAt.getTime() - reminderLeadMs),
     },
   ];
+}
+
+// A row is tried at most this many times. The third failure marks it FAILED.
+export const maxEmailAttempts = 3;
+
+/**
+ * Wait after a failed attempt before the next one.
+ * Attempt 1 waits `baseMs`, attempt 2 waits twice that, and so on.
+ */
+export function backoffMs(attempt: number, baseMs: number): number {
+  return baseMs * 2 ** (attempt - 1);
 }

@@ -9,7 +9,8 @@ All timestamps are `timestamptz` (stored in UTC).
 |---|---|---|
 | `001_initial_schema` | Oct 19–25 | `users`, `sessions`, `bookings` |
 | `002_add_outbox` | Nov 10–16 | `outbox` (confirmation and reminder emails) |
-| `003_add_meeting_url` | Nov 23–29 | nullable `sessions.meeting_url` (contract v1.1) |
+| `003_add_outbox_retry` | Nov 17 | nullable `outbox.next_attempt_at` |
+| `004_add_meeting_url` | Nov 23–29 | nullable `sessions.meeting_url` (contract v1.1) |
 
 ## Tables in `001_initial_schema`
 
@@ -83,11 +84,13 @@ call Postbox.
 | `send_after` | timestamptz | not null. Confirmation: booking time. Reminder: 24 hours before `starts_at` |
 | `correlation_id` | text | not null; the booking request's `X-Request-ID` |
 | `attempts` | smallint | not null; default 0; CHECK `attempts >= 0` |
+| `next_attempt_at` | timestamptz | nullable. Added by `003_add_outbox_retry`. Null means the next try can happen as soon as `send_after` has passed |
 | `created_at` | timestamptz | not null, default `now()` |
 | `sent_at` | timestamptz | nullable; set if and only if `status = 'SENT'` |
 
 Unique on (`booking_id`, `kind`). Index on (`status`, `send_after`) for the
-worker that sends due rows.
+worker that sends due rows. The worker locks the row it takes (`FOR UPDATE SKIP LOCKED`)
+and, after a failed try, sets `next_attempt_at` instead of sleeping.
 
 ### `idempotency_keys`
 
@@ -179,4 +182,20 @@ insert the session, store the response, `COMMIT`. No contended resource is invol
 
 `confirmationEmail` and `reminderEmail` are the `status` of the booking's
 two `outbox` rows. A new booking reports both as `PENDING`, because the
-booking request only inserts the rows. Sending them is a later worker.
+booking request only inserts the rows.
+
+## Sending the email
+
+A separate worker process reads `outbox` rows whose `send_after` has passed
+and whose `next_attempt_at` is null or already due. It locks that row, so a
+second worker skips it. It calls Postbox with the outbox row id as the
+idempotency key. Each call times out. A row is tried at most 3 times. After a
+failed try the worker sets `next_attempt_at` (500 ms, then 1 s, with the
+default settings) and moves on to the next email. After a timeout the worker
+asks `GET /messages/{key}` before posting again, so a lost reply is not
+emailed twice.
+
+That increasing wait is the stability measure on the foreign call. It keeps a
+struggling Postbox from being hit again immediately, and it never runs inside
+the booking request. After the third failure the row is `FAILED`. The booking
+stays `CONFIRMED`.
