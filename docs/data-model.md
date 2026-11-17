@@ -65,6 +65,30 @@ Extra rules:
 
 Cancelling updates the row; bookings are never deleted.
 
+### `outbox`
+
+Created by `002_add_outbox`. One booking has exactly one confirmation row and
+exactly one reminder row. The booking transaction inserts both. It does not
+call Postbox.
+
+| Column | Type | Rules |
+|---|---|---|
+| `id` | integer, identity | primary key. Later used as Postbox's idempotency key |
+| `booking_id` | integer | not null; foreign key → `bookings.id`; deleting a booking deletes its email rows |
+| `kind` | text | not null; CHECK in (`CONFIRMATION`, `REMINDER`) |
+| `status` | text | not null; default `PENDING`; CHECK in (`PENDING`, `SENT`, `FAILED`) |
+| `recipient_email` | text | not null |
+| `subject` | text | not null |
+| `body` | text | not null |
+| `send_after` | timestamptz | not null. Confirmation: booking time. Reminder: 24 hours before `starts_at` |
+| `correlation_id` | text | not null; the booking request's `X-Request-ID` |
+| `attempts` | smallint | not null; default 0; CHECK `attempts >= 0` |
+| `created_at` | timestamptz | not null, default `now()` |
+| `sent_at` | timestamptz | nullable; set if and only if `status = 'SENT'` |
+
+Unique on (`booking_id`, `kind`). Index on (`status`, `send_after`) for the
+worker that sends due rows.
+
 ### `idempotency_keys`
 
 Not created by `001_initial_schema`. This table arrives with the idempotency work.
@@ -153,5 +177,6 @@ insert the session, store the response, `COMMIT`. No contended resource is invol
 
 ## Email status in responses
 
-`confirmationEmail` and `reminderEmail` are read from the `outbox` table
-(migration 002). Until that table exists, both are reported as `PENDING`.
+`confirmationEmail` and `reminderEmail` are the `status` of the booking's
+two `outbox` rows. A new booking reports both as `PENDING`, because the
+booking request only inserts the rows. Sending them is a later worker.

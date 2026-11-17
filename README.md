@@ -61,7 +61,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-That starts PostgreSQL 16 and the API. On startup the API applies Knex migrations, so an empty database gets `users`, `sessions`, and `bookings`. The API listens on http://localhost:8080. Compose sets `NODE_ENV=production` and does not set `DEBUG`. The image does not contain `.env`.
+That starts PostgreSQL 16, the API, and Postbox. On startup the API applies Knex migrations, so an empty database gets `users`, `sessions`, `bookings`, and `outbox`. The API listens on http://localhost:8080. Postbox listens on http://localhost:9000 and keeps accepted messages in its own volume. Booking writes the outbox rows and does not call Postbox, so a stopped or slow Postbox does not change the booking. Compose sets `NODE_ENV=production` and does not set `DEBUG`. The image does not contain `.env`.
 
 ### Run the API locally
 
@@ -120,6 +120,7 @@ src/interface/          HTTP. A handler calls a service method and writes the re
 src/domain/             Session and booking rules. No Express and no Knex.
 src/service/            Use cases. Returns a value or a code, never an HTTP status.
 src/data-source/        Knex client, migrations, and repositories that rebuild domain objects.
-docker-compose.yml      Postgres and the API
+docker-compose.yml      Postgres, the API, and Postbox
+postbox/                the fake email service, its own container and storage
 openapi.yaml            the published contract
 ```

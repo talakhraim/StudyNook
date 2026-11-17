@@ -23,12 +23,34 @@ services:
       LOG_LEVEL: info
       DATABASE_URL: postgres://studynook:${POSTGRES_PASSWORD}@postgres:5432/studynook
       JWT_SECRET: ${JWT_SECRET}
-      EMAIL_SERVICE_URL: ${EMAIL_SERVICE_URL:-http://localhost:9000}
+      EMAIL_SERVICE_URL: http://postbox:9000
     ports:
       - "8080:8080"
     depends_on:
       postgres:
         condition: service_healthy
 
+  postbox:
+    build: ./postbox
+    environment:
+      PORT: "9000"
+      POSTBOX_FILE: /data/messages.json
+    ports:
+      - "9000:9000"
+    volumes:
+      - studynook-postbox:/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:9000/postbox/health').then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
 volumes:
   studynook-postgres:
+  studynook-postbox:

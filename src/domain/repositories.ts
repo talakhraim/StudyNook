@@ -4,6 +4,7 @@ These are the questions. The SQL that answers them lives in the data source.
 */
 
 import type { Booking } from "./booking.js";
+import type { EmailStatus } from "./outbox.js";
 import type { Session } from "./session.js";
 import type { User } from "./user.js";
 
@@ -20,6 +21,8 @@ export type ReservedSeat = {
   booking: Booking;
   session: Session;
   tutorName: string;
+  confirmationEmail: EmailStatus;
+  reminderEmail: EmailStatus;
 };
 
 // --- Repositories ------------------------------------------------------------
@@ -37,11 +40,13 @@ export interface SessionRepository {
   /**
    * Takes a seat in one transaction, with the session row and then the student
    * row locked. `book` is the domain rule (Session.book); if it throws, nothing
-   * is saved. Returns null when the session does not exist.
+   * is saved. The same transaction inserts the confirmation and reminder outbox
+   * rows. Returns null when the session does not exist.
    */
   reserveSeat(
     sessionId: number,
     studentId: number,
+    correlationId: string,
     book: (session: Session) => Booking,
   ): Promise<ReservedSeat | null>;
 }

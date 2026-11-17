@@ -119,7 +119,8 @@ async function bookSeat(studynook: StudyNookService, request: Request, response:
   }
 
   const caller = response.locals.caller as AccessCaller;
-  const booked = await studynook.bookSeat(caller, sessionId, note);
+  const correlationId = String(response.getHeader("X-Request-ID") ?? "");
+  const booked = await studynook.bookSeat(caller, sessionId, note, correlationId);
   if (!booked.ok) {
     sendFailure(response, booked);
     return;

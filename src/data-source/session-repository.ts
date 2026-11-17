@@ -5,6 +5,7 @@ Seats are not stored. The bookings come back with the session, and the session c
 
 import type { Knex } from "knex";
 import { Booking, type BookingStatus } from "../domain/booking.js";
+import { emailsForBooking, type EmailStatus } from "../domain/outbox.js";
 import type { ReservedSeat, ScheduledSession, SessionRepository } from "../domain/repositories.js";
 import { Session } from "../domain/session.js";
 
@@ -36,6 +37,12 @@ type BookingRow = {
 // The shape of a users row, as Knex returns it.
 type TutorRow = {
   id: number;
+  name: string;
+};
+
+type StudentRow = {
+  id: number;
+  email: string;
   name: string;
 };
 
@@ -127,6 +134,7 @@ export class KnexSessionRepository implements SessionRepository {
   async reserveSeat(
     sessionId: number,
     studentId: number,
+    correlationId: string,
     book: (session: Session) => Booking,
   ): Promise<ReservedSeat | null> {
     return this.database.transaction(async (trx) => {
@@ -137,7 +145,10 @@ export class KnexSessionRepository implements SessionRepository {
       }
 
       // 2. Lock the student's row so only one booking can be made for this student at a time.
-      await trx("users").where({ id: studentId }).forUpdate().first("id");
+      const student = await trx<StudentRow>("users").where({ id: studentId }).forUpdate().first("id", "email", "name");
+      if (!student) {
+        throw new Error("The student account does not exist.");
+      }
 
       // 3. Load the bookings while both locks are held and transform into booking objectcs so we can use the domain rules.
       const bookingRows = await trx<BookingRow>("bookings").where({ session_id: sessionId });
@@ -159,9 +170,42 @@ export class KnexSessionRepository implements SessionRepository {
       if (!saved) {
         throw new Error("The booking insert did not return a row.");
       }
+
+      // 6. Queue the confirmation and the reminder in this same transaction.
+      // Postbox is not called here. If either insert fails, the booking rolls back too.
+      const queued = emailsForBooking({
+        recipientEmail: student.email,
+        studentName: student.name,
+        course: session.course,
+        topic: session.topic,
+        startsAt: session.startsAt,
+        endsAt: session.endsAt,
+        bookedAt: booking.createdAt,
+      });
+      const outboxRows = await trx("outbox")
+        .insert(
+          queued.map((email) => ({
+            booking_id: saved.id,
+            kind: email.kind,
+            status: "PENDING",
+            recipient_email: email.recipientEmail,
+            subject: email.subject,
+            body: email.body,
+            send_after: email.sendAfter,
+            correlation_id: correlationId,
+            attempts: 0,
+          })),
+        )
+        .returning<{ kind: string; status: string }[]>(["kind", "status"]);
+
       const tutor = await trx<TutorRow>("users").where({ id: sessionRow.tutor_id }).first("id", "name");
-      // 6. Return the booking, session, and tutor name as a ReservedSeat object.
-      return { booking: toBooking(saved), session, tutorName: tutor?.name ?? "" };
+      return {
+        booking: toBooking(saved),
+        session,
+        tutorName: tutor?.name ?? "",
+        confirmationEmail: emailStatus(outboxRows, "CONFIRMATION"),
+        reminderEmail: emailStatus(outboxRows, "REMINDER"),
+      };
     });
   }
 }
@@ -199,6 +243,14 @@ function toBooking(row: BookingRow): Booking {
 // --- Helpers -----------------------------------------------------------------
 
 // Convert a string status to a BookingStatus enum.
+function emailStatus(rows: { kind: string; status: string }[], kind: "CONFIRMATION" | "REMINDER"): EmailStatus {
+  const row = rows.find((candidate) => candidate.kind === kind);
+  if (row?.status === "PENDING" || row?.status === "SENT" || row?.status === "FAILED") {
+    return row.status;
+  }
+  throw new Error(`The ${kind.toLowerCase()} outbox row was not saved.`);
+}
+
 function bookingStatus(value: string): BookingStatus {
   if (value === "CONFIRMED" || value === "CANCELLED") {
     return value;
