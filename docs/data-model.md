@@ -179,4 +179,18 @@ insert the session, store the response, `COMMIT`. No contended resource is invol
 
 `confirmationEmail` and `reminderEmail` are the `status` of the booking's
 two `outbox` rows. A new booking reports both as `PENDING`, because the
-booking request only inserts the rows. Sending them is a later worker.
+booking request only inserts the rows.
+
+## Sending the email
+
+A separate worker process reads `outbox` rows whose `send_after` has passed.
+It calls Postbox with the outbox row id as the idempotency key. Each call
+times out. A row is tried at most 3 times, and the wait doubles after each
+failure (500 ms, then 1 s, with the default settings). After a timeout the
+worker asks `GET /messages/{key}` before posting again, so a lost reply is
+not emailed twice.
+
+The wait is the stability measure on the foreign call. It keeps a struggling
+Postbox from being hit again immediately, and it never runs inside the booking
+request. After the third failure the row is `FAILED`. The booking stays
+`CONFIRMED`.

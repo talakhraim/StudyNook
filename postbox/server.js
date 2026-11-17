@@ -13,9 +13,10 @@ import { dirname } from "node:path";
 
 const port = Number(process.env.PORT ?? "9000");
 const file = process.env.POSTBOX_FILE ?? "/data/messages.json";
-// POSTBOX_DELAY_MS and POSTBOX_FAIL let a demo make Postbox slow or down.
-const delayMs = Number(process.env.POSTBOX_DELAY_MS ?? "0");
-const fail = process.env.POSTBOX_FAIL === "true";
+// fail and delayMs start from the environment. POST /postbox/mode changes them
+// while the process is running, so a demo can fail one email and accept the next.
+let delayMs = Number(process.env.POSTBOX_DELAY_MS ?? "0");
+let fail = process.env.POSTBOX_FAIL === "true";
 const maxBodyBytes = 64 * 1024;
 
 /** @type {Record<string, StoredMessage>} */
@@ -64,6 +65,14 @@ async function handle(request, response) {
     send(response, 200, { status: "live" });
     return;
   }
+  if (request.method === "GET" && url.pathname === "/postbox/mode") {
+    send(response, 200, { fail, delayMs });
+    return;
+  }
+  if (request.method === "POST" && url.pathname === "/postbox/mode") {
+    await setMode(request, response);
+    return;
+  }
   if (request.method === "GET" && url.pathname === "/") {
     send(response, 200, { service: "postbox" });
     return;
@@ -106,28 +115,30 @@ async function postMessage(request, response) {
     return;
   }
 
-  if (delayMs > 0) {
-    await new Promise((resolve) => setTimeout(resolve, delayMs));
-  }
   if (fail) {
     send(response, 503, { error: { code: "SERVICE_UNAVAILABLE", message: "Postbox is refusing messages." } });
     return;
   }
 
+  /** @type {{ status: number, body: unknown } | null} */
+  let result = null;
   await exclusive(async () => {
     const hash = payloadHash(payload);
     const existing = messages[key];
     if (existing) {
       if (existing.payloadHash !== hash) {
-        send(response, 409, {
-          error: {
-            code: "IDEMPOTENCY_KEY_REUSED",
-            message: "This Idempotency-Key was already used for a different message.",
+        result = {
+          status: 409,
+          body: {
+            error: {
+              code: "IDEMPOTENCY_KEY_REUSED",
+              message: "This Idempotency-Key was already used for a different message.",
+            },
           },
-        });
+        };
         return;
       }
-      send(response, 200, { ...acceptedBody(existing), replayed: true });
+      result = { status: 200, body: { ...acceptedBody(existing), replayed: true } };
       return;
     }
 
@@ -143,8 +154,61 @@ async function postMessage(request, response) {
     };
     messages[key] = stored;
     await save();
-    send(response, 201, { ...acceptedBody(stored), replayed: false });
+    result = { status: 201, body: { ...acceptedBody(stored), replayed: false } };
   });
+  if (!result) {
+    return;
+  }
+  // The message is already stored. A slow reply lets the worker time out and
+  // then find the same key with GET /messages/{key}.
+  if (delayMs > 0 && result.status < 400) {
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+  }
+  send(response, result.status, result.body);
+}
+
+/**
+ * Turns failure and delay on or off without restarting Postbox.
+ * @param {import("node:http").IncomingMessage} request
+ * @param {import("node:http").ServerResponse} response
+ */
+async function setMode(request, response) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > maxBodyBytes) {
+      send(response, 400, { error: { code: "VALIDATION_FAILED", message: "Request body must be 64 KB or smaller." } });
+      return;
+    }
+    chunks.push(chunk);
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    send(response, 400, { error: { code: "VALIDATION_FAILED", message: "Request body must be JSON." } });
+    return;
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    send(response, 400, { error: { code: "VALIDATION_FAILED", message: "Request body must be a mode object." } });
+    return;
+  }
+  if (parsed.fail !== undefined && typeof parsed.fail !== "boolean") {
+    send(response, 400, { error: { code: "VALIDATION_FAILED", message: "fail must be true or false." } });
+    return;
+  }
+  if (parsed.delayMs !== undefined && (!Number.isInteger(parsed.delayMs) || parsed.delayMs < 0)) {
+    send(response, 400, { error: { code: "VALIDATION_FAILED", message: "delayMs must be a whole number of milliseconds." } });
+    return;
+  }
+  if (parsed.fail !== undefined) {
+    fail = parsed.fail;
+  }
+  if (parsed.delayMs !== undefined) {
+    delayMs = parsed.delayMs;
+  }
+  send(response, 200, { fail, delayMs });
 }
 
 /**

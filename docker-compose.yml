@@ -51,6 +51,21 @@ services:
       timeout: 3s
       retries: 10
 
+  worker:
+    build: .
+    command: ["node", "dist/worker.js"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://studynook:${POSTGRES_PASSWORD}@postgres:5432/studynook
+      EMAIL_SERVICE_URL: http://postbox:9000
+      EMAIL_TIMEOUT_MS: "3000"
+      EMAIL_MAX_ATTEMPTS: "3"
+      EMAIL_BACKOFF_MS: "500"
+      EMAIL_POLL_MS: "1000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   studynook-postgres:
   studynook-postbox:
