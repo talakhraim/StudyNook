@@ -1,5 +1,6 @@
 /*
 Reads due outbox rows and records what the worker did with them.
+A due row is locked with FOR UPDATE SKIP LOCKED, so a second worker skips it.
 The booking row is never updated here. A failed email stays a confirmed seat.
 */
 
@@ -33,41 +34,65 @@ export class KnexOutboxRepository {
   constructor(private readonly database: Knex) {}
 
   /**
-   * Pending rows whose send time has arrived, soonest first.
-   * A reminder that is still in the future is left for a later pass.
+   * Locks the next pending row whose send time and retry time have both arrived.
+   * Another worker's SKIP LOCKED passes over that row until this transaction ends.
+   * `handle` runs while the lock is held, including the Postbox call.
+   * Returns false when nothing is due.
    */
-  async due(now: Date, limit: number): Promise<DueEmail[]> {
-    const rows = await this.database<OutboxRow>("outbox")
-      .where("status", "PENDING")
-      .andWhere("send_after", "<=", now)
-      .orderBy("send_after", "asc")
-      .limit(limit)
-      .select("id", "booking_id", "recipient_email", "subject", "body", "correlation_id", "attempts");
-    return rows.map(toDueEmail);
+  async withNextDue(
+    now: Date,
+    handle: (email: DueEmail, trx: Knex.Transaction) => Promise<void>,
+  ): Promise<boolean> {
+    return this.database.transaction(async (trx) => {
+      const row = await trx<OutboxRow>("outbox")
+        .where("status", "PENDING")
+        .andWhere("send_after", "<=", now)
+        .andWhere((builder) => {
+          builder.whereNull("next_attempt_at").orWhere("next_attempt_at", "<=", now);
+        })
+        .orderBy("send_after", "asc")
+        .forUpdate()
+        .skipLocked()
+        .first("id", "booking_id", "recipient_email", "subject", "body", "correlation_id", "attempts");
+      if (!row) {
+        return false;
+      }
+      await handle(toDueEmail(row), trx);
+      return true;
+    });
   }
 
   /**
    * The Postbox call was accepted. `sent_at` is set in the same update,
    * which is what the status check in the database requires.
    */
-  async markSent(id: number, attempts: number, at: Date): Promise<void> {
-    await this.database("outbox").where({ id, status: "PENDING" }).update({
+  async markSent(trx: Knex.Transaction, id: number, attempts: number, at: Date): Promise<void> {
+    await trx("outbox").where({ id, status: "PENDING" }).update({
       status: "SENT",
       attempts,
       sent_at: at,
+      next_attempt_at: null,
     });
   }
 
   /**
-   * Counts one failed try. The last try also sets FAILED.
+   * Counts one failed try. A try that is not the last one also stores when
+   * the worker may pick the row up again. The last try sets FAILED.
    * The booking row is left alone.
    */
-  async recordFailure(id: number, attempts: number, failed: boolean): Promise<void> {
-    await this.database("outbox")
+  async recordFailure(
+    trx: Knex.Transaction,
+    id: number,
+    attempts: number,
+    failed: boolean,
+    nextAttemptAt: Date | null,
+  ): Promise<void> {
+    await trx("outbox")
       .where({ id, status: "PENDING" })
       .update({
         attempts,
         status: failed ? "FAILED" : "PENDING",
+        next_attempt_at: failed ? null : nextAttemptAt,
       });
   }
 }

@@ -43,12 +43,16 @@ console.log(
   }),
 );
 
-function shutdown(): void {
+// Stop after the email already in progress. The database closes once that send has finished.
+function requestShutdown(): void {
   worker.stop();
-  void database.destroy();
 }
 
-process.on("SIGTERM", shutdown);
-process.on("SIGINT", shutdown);
+process.on("SIGTERM", requestShutdown);
+process.on("SIGINT", requestShutdown);
 
-await worker.start();
+try {
+  await worker.start();
+} finally {
+  await database.destroy();
+}

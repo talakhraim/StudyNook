@@ -65,6 +65,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      postbox:
+        condition: service_healthy
 
 volumes:
   studynook-postgres:
