@@ -5,6 +5,7 @@ The seat count and the session checks stay on the Session object.
 */
 
 import { DomainError } from "../domain/error.js";
+import type { EmailStatus } from "../domain/outbox.js";
 import type { SessionRepository, UserRepository } from "../domain/repositories.js";
 import type { Booking } from "../domain/booking.js";
 import { assertCourseCode, Session } from "../domain/session.js";
@@ -39,8 +40,8 @@ export type BookingView = {
   };
   status: "CONFIRMED" | "CANCELLED";
   note: string | null;
-  confirmationEmail: "PENDING";
-  reminderEmail: "PENDING";
+  confirmationEmail: EmailStatus;
+  reminderEmail: EmailStatus;
   createdAt: string;
   cancelledAt: string | null;
   seatsRemaining: number;
@@ -143,7 +144,12 @@ export class StudyNookService {
    * The locking happens in the repository's reserveSeat transaction.
    * POST / sessions/{sessionId}/bookings - Reserve a seat
    */
-  async bookSeat(caller: AccessCaller, sessionId: number, note: string | null): Promise<Outcome<BookingView>> {
+  async bookSeat(
+    caller: AccessCaller,
+    sessionId: number,
+    note: string | null,
+    correlationId: string,
+  ): Promise<Outcome<BookingView>> {
     // Authorization lives here, in the service layer, so the rule holds for any interface.
     // 1. Check if the caller is a student.
     if (caller.role !== "STUDENT") {
@@ -153,7 +159,7 @@ export class StudyNookService {
     const now = new Date();
     let reserved;
     try {
-      reserved = await this.sessions.reserveSeat(sessionId, caller.id, (session) =>
+      reserved = await this.sessions.reserveSeat(sessionId, caller.id, correlationId, (session) =>
         session.book(caller.id, note, now),
       );
     } catch (error) {
@@ -164,7 +170,16 @@ export class StudyNookService {
       return { ok: false, code: "SESSION_NOT_FOUND", message: "Session not found." };
     }
     // 4. Return the booking as a BookingView object.
-    return { ok: true, value: toBookingView(reserved.booking, reserved.session, reserved.tutorName) };
+    return {
+      ok: true,
+      value: toBookingView(
+        reserved.booking,
+        reserved.session,
+        reserved.tutorName,
+        reserved.confirmationEmail,
+        reserved.reminderEmail,
+      ),
+    };
   }
 
   /**
@@ -214,9 +229,15 @@ function toView(session: Session, tutorName: string): SessionView {
 
 /**
  * Turns a saved booking into the plain view a caller receives.
- * Emails are not sent yet, so both email statuses are PENDING.
+ * The email statuses are the outbox rows written in the booking transaction.
  */
-function toBookingView(booking: Booking, session: Session, tutorName: string): BookingView {
+function toBookingView(
+  booking: Booking,
+  session: Session,
+  tutorName: string,
+  confirmationEmail: EmailStatus,
+  reminderEmail: EmailStatus,
+): BookingView {
   if (booking.id === null || session.id === null) {
     throw new Error("A booking view needs a saved booking.");
   }
@@ -233,8 +254,8 @@ function toBookingView(booking: Booking, session: Session, tutorName: string): B
     },
     status: booking.currentStatus(),
     note: booking.note,
-    confirmationEmail: "PENDING",
-    reminderEmail: "PENDING",
+    confirmationEmail,
+    reminderEmail,
     createdAt: booking.createdAt.toISOString(),
     cancelledAt: cancelledAt === null ? null : cancelledAt.toISOString(),
     seatsRemaining: session.seatsRemaining(),
