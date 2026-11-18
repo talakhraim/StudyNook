@@ -34,7 +34,7 @@ export function createApp(studynook: StudyNookService, options: AppOptions): exp
   // Postgres text cannot hold a NULL character (\u0000), so a body that contains one
   // would fail inside the database and answer 500. Refuse it here as bad input instead.
   app.use((request, response, next) => {
-    if (request.body !== undefined && JSON.stringify(request.body).includes("\\u0000")) {
+    if (containsNullCharacter(request.body)) {
       sendError(response, 422, "VALIDATION_FAILED", "Text cannot contain a NULL character.");
       return;
     }
@@ -79,4 +79,19 @@ export function createApp(studynook: StudyNookService, options: AppOptions): exp
   });
 
   return app;
+}
+
+// True if any key or text value in the parsed body holds the actual NULL character.
+// The six typed characters "\u0000" are ordinary text and pass.
+function containsNullCharacter(value: unknown): boolean {
+  if (typeof value === "string") {
+    return value.includes("\u0000");
+  }
+  if (Array.isArray(value)) {
+    return value.some(containsNullCharacter);
+  }
+  if (value !== null && typeof value === "object") {
+    return Object.entries(value).some(([key, inner]) => key.includes("\u0000") || containsNullCharacter(inner));
+  }
+  return false;
 }
