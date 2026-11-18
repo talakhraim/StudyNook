@@ -108,8 +108,10 @@ function readNewSession(
 // Books one seat for the calling student.
 async function bookSeat(studynook: StudyNookService, request: Request, response: Response): Promise<void> {
   const sessionId = Number(request.params.sessionId);
-  if (!Number.isInteger(sessionId) || sessionId < 1) {
-    sendError(response, 422, "VALIDATION_FAILED", "sessionId must be a positive whole number.");
+  // Session ids are Postgres `integer` columns, so anything above 2147483647 cannot exist.
+  // Without this check, the database rejects the query and the caller gets a 500.
+  if (!Number.isInteger(sessionId) || sessionId < 1 || sessionId > 2147483647) {
+    sendError(response, 422, "VALIDATION_FAILED", "sessionId must be a whole number from 1 to 2147483647.");
     return;
   }
   const note = readBookingNote(request.body);

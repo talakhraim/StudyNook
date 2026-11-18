@@ -122,9 +122,20 @@ Each of two rounds publishes a fresh 8-seat session and has all 30 demo students
 
 Booking is protected by pessimistic row locking: one transaction locks the session row, then the student's row (`SELECT ... FOR UPDATE`), counts the confirmed bookings, and only then inserts. See `reserveSeat` in `src/data-source/session-repository.ts`.
 
+### Check the API against the contract
+
+With the API running and the demo accounts seeded:
+
+```bash
+pip install schemathesis==4.33.4
+npm run conformance
+```
+
+Schemathesis sends generated requests to the running API and checks that every answer matches `openapi.yaml`: status codes, headers, and body schemas, including the error shape. `scripts/conformance.mjs` logs in as the demo tutor and `student01`, so publishing is tested as a tutor and booking as a student. `schemathesis.toml` lists the operations that are not built yet and the checks that wait on #7 and #15.
+
 ### Checks
 
-GitHub Actions runs three jobs on every pull request and on `main`: the TypeScript build and the Docker image, `/health/live` and `/health/ready` against Postgres, and `npm run race`.
+GitHub Actions runs four jobs on every pull request and on `main`: the TypeScript build and the Docker image, `/health/live` and `/health/ready` against Postgres, `npm run race`, and `npm run conformance`. The conformance job keeps its output as the `conformance-report` artifact.
 
 ## Repository layout
 

@@ -1,0 +1,53 @@
+# Conformance check (issue #2): `npm run conformance`.
+# Schemathesis sends generated requests to the RUNNING API and checks every
+# answer against openapi.yaml: status codes, headers, and body schemas,
+# including the error shape.
+#
+# scripts/conformance.mjs logs in and passes the two tokens below.
+
+# Every request is sent as the demo tutor, unless an operation below says otherwise.
+headers = { Authorization = "Bearer ${TUTOR_TOKEN}" }
+
+# The contract uses 422 for business rules a schema cannot express,
+# such as "a session must end after it starts". A schema-valid request
+# that breaks one of those rules is answered 422, which is correct.
+[checks.positive_data_acceptance]
+expected-statuses = ["2xx", "3xx", 401, 403, 404, 409, 422, 429, "5xx"]
+
+# --- Waiting on #15 ---------------------------------------------------------
+# A method the contract doesn't list (e.g. TRACE /sessions) answers 404, not 405.
+# Turn this back on when #15 is done.
+[checks.unsupported_method]
+enabled = false
+
+# Only a student can book a seat, so booking is tested as student01.
+[[operations]]
+include-name = "POST /sessions/{sessionId}/bookings"
+headers = { Authorization = "Bearer ${STUDENT_TOKEN}" }
+
+# --- Waiting on #7 ----------------------------------------------------------
+# The server does not check the Idempotency-Key header yet, so a missing or
+# non-UUID key is accepted. Remove both blocks when #7 is done.
+[[operations]]
+include-name = "POST /sessions"
+checks = { negative_data_rejection = { enabled = false }, missing_required_header = { enabled = false } }
+
+[[operations]]
+include-name = "POST /sessions/{sessionId}/bookings"
+checks = { negative_data_rejection = { enabled = false }, missing_required_header = { enabled = false } }
+
+# --- Not built yet -----------------------------------------------------------
+# These operations are in the contract but have no route yet.
+# Remove each block when its operation is built.
+
+[[operations]]
+include-name = "DELETE /bookings/{bookingId}"
+enabled = false
+
+[[operations]]
+include-name = "GET /me/bookings"
+enabled = false
+
+[[operations]]
+include-name = "GET /sessions/{sessionId}/roster"
+enabled = false
