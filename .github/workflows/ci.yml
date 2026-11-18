@@ -144,6 +144,8 @@ jobs:
           --health-retries 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history, so the contract-v1.0 tag can be read
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -181,6 +183,11 @@ jobs:
         run: |
           set -o pipefail
           npm run conformance -- --no-color | tee conformance-report.txt
+      - name: Check the running API against the v1.0 contract (backward compatibility)
+        run: |
+          set -o pipefail
+          git show contract-v1.0:openapi.yaml > openapi-v1.0.yaml
+          CONTRACT=openapi-v1.0.yaml npm run conformance -- --no-color | tee conformance-v1.0-report.txt
       - name: Keep the report
         if: always()
         uses: actions/upload-artifact@v4
@@ -188,4 +195,5 @@ jobs:
           name: conformance-report
           path: |
             conformance-report.txt
+            conformance-v1.0-report.txt
             api.log

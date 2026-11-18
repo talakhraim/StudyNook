@@ -14,6 +14,19 @@ headers = { Authorization = "Bearer ${TUTOR_TOKEN}" }
 [checks.positive_data_acceptance]
 expected-statuses = ["2xx", "3xx", 401, 403, 404, 409, 422, 429, "5xx"]
 
+# Allowing 422 above must not hide a breaking change: if the API rejects MOST
+# schema-valid requests to an operation (e.g. a new required field), fail the run.
+# This is what lets the v1.0 contract's check catch old clients being refused.
+[warnings]
+fail-on = ["validation_mismatch"]
+
+# The API answers 422 to any text containing a NULL character (the database
+# can't store it), and the contract says so in its description. A schema
+# can't express that rule, so without this a valid-looking login with a NULL
+# in the password gets 422 and trips the check above at random.
+[generation]
+allow-x00 = false
+
 # --- Waiting on #15 ---------------------------------------------------------
 # A method the contract doesn't list (e.g. TRACE /sessions) answers 404, not 405.
 # Turn this back on when #15 is done.

@@ -3,6 +3,7 @@ Conformance check (issue #2): does the running API keep the promises in openapi.
 
   npm run conformance                 (the API must be running, demo accounts seeded)
   API_URL=http://host:8080 npm run conformance
+  CONTRACT=old-openapi.yaml npm run conformance   (check against an earlier contract version)
 
 Logs in as the demo tutor and student01, then runs Schemathesis with
 schemathesis.toml. Schemathesis must be installed: pip install schemathesis==4.33.4
@@ -13,6 +14,7 @@ Any extra arguments are passed to Schemathesis, for example:
 import { spawnSync } from "node:child_process";
 
 const api = process.env.API_URL ?? "http://localhost:8080";
+const contract = process.env.CONTRACT ?? "openapi.yaml";
 const password = process.env.DEMO_PASSWORD ?? "studynook";
 
 async function login(email) {
@@ -32,7 +34,7 @@ const studentToken = await login("student01@studynook.test");
 
 const result = spawnSync(
   "schemathesis",
-  ["--config-file", "schemathesis.toml", "run", "openapi.yaml", "--url", api, ...process.argv.slice(2)],
+  ["--config-file", "schemathesis.toml", "run", contract, "--url", api, ...process.argv.slice(2)],
   {
     stdio: "inherit",
     env: { ...process.env, TUTOR_TOKEN: tutorToken, STUDENT_TOKEN: studentToken },

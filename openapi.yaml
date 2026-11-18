@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: StudyNook API
-  version: 1.0.0
+  version: 1.1.0
   description: |
     StudyNook lets tutors publish small tutoring sessions (1 to 8 seats) and
     lets students book and cancel seats in them.
@@ -56,6 +56,10 @@ info:
 
     New codes may be added in later versions. Clients must treat a code they
     don't recognise as not retryable.
+
+    Any text in a request body (a value or a field name) that contains the
+    NULL character (U+0000) is `422 VALIDATION_FAILED`, because the database
+    cannot store it.
 
     ## Compatibility policy
     Request bodies set `additionalProperties: false`. An unknown request field
@@ -745,10 +749,18 @@ components:
           minimum: 1
           maximum: 8
           example: 6
+        meetingUrl:
+          type: string
+          pattern: '^https://\S+$'
+          maxLength: 500
+          description: >-
+            Added in v1.1. Optional link to join the session online. Must be an
+            https link with no spaces. Leave it out for an in-person session.
+          example: https://concordia.zoom.us/j/1234567890
 
     Session:
       type: object
-      required: [id, tutor, course, topic, startsAt, endsAt, capacity, seatsRemaining, createdAt]
+      required: [id, tutor, course, topic, startsAt, endsAt, capacity, seatsRemaining, meetingUrl, createdAt]
       properties:
         id:
           type: integer
@@ -773,6 +785,9 @@ components:
           type: integer
           minimum: 0
           maximum: 8
+        meetingUrl:
+          type: [string, 'null']
+          description: Added in v1.1. The session's online link, or null if it has none.
         createdAt:
           type: string
           format: date-time
