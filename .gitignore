@@ -20,10 +20,11 @@ npm-debug.log*
 coverage/
 .nyc_output/
 
-# Python tooling (Schemathesis virtual environment)
+# Python tooling (Schemathesis virtual environment and its cache)
 .venv/
 venv/
 __pycache__/
+.schemathesis/
 
 # Editors and OS files
 .vscode/
