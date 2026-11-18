@@ -36,6 +36,7 @@ handle correctly. No session is ever overbooked.
 > updated as features are implemented.
 
 - Published OpenAPI contract for all operations
+- Contract v1.1: an optional `meetingUrl` (https link) on sessions, added without breaking v1.0 clients
 - Layered design: interface, domain/service, and data-source layers in separate modules
 - Session seat booking protected against concurrent overbooking (pessimistic row locking)
 - Idempotent state-changing operations
@@ -133,9 +134,16 @@ npm run conformance
 
 Schemathesis sends generated requests to the running API and checks that every answer matches `openapi.yaml`: status codes, headers, and body schemas, including the error shape. `scripts/conformance.mjs` logs in as the demo tutor and `student01`, so publishing is tested as a tutor and booking as a student. `schemathesis.toml` lists the operations that are not built yet and the checks that wait on #7 and #15.
 
+To show that v1.0 clients still work after contract v1.1, run the v1.0 contract, unchanged, against the current API. The Git tag `contract-v1.0` marks it:
+
+```bash
+git show contract-v1.0:openapi.yaml > /tmp/openapi-v1.0.yaml
+CONTRACT=/tmp/openapi-v1.0.yaml npm run conformance
+```
+
 ### Checks
 
-GitHub Actions runs four jobs on every pull request and on `main`: the TypeScript build and the Docker image, `/health/live` and `/health/ready` against Postgres, `npm run race`, and `npm run conformance`. The conformance job keeps its output as the `conformance-report` artifact.
+GitHub Actions runs four jobs on every pull request and on `main`: the TypeScript build and the Docker image, `/health/live` and `/health/ready` against Postgres, `npm run race`, and `npm run conformance`. The conformance job checks the API against both the current contract and the v1.0 contract, and keeps both outputs as the `conformance-report` artifact.
 
 ## Repository layout
 
