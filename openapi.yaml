@@ -57,6 +57,10 @@ info:
     New codes may be added in later versions. Clients must treat a code they
     don't recognise as not retryable.
 
+    Any text in a request body (a value or a field name) that contains the
+    NULL character (U+0000) is `422 VALIDATION_FAILED`, because the database
+    cannot store it.
+
     ## Compatibility policy
     Request bodies set `additionalProperties: false`. An unknown request field
     is `422 VALIDATION_FAILED`. Response objects do not. A later minor version
