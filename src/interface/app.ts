@@ -31,6 +31,15 @@ export function createApp(studynook: StudyNookService, options: AppOptions): exp
   });
   app.use(logRequest);
   app.use(express.json({ limit: "16kb" }));
+  // Postgres text cannot hold a NULL character (\u0000), so a body that contains one
+  // would fail inside the database and answer 500. Refuse it here as bad input instead.
+  app.use((request, response, next) => {
+    if (request.body !== undefined && JSON.stringify(request.body).includes("\\u0000")) {
+      sendError(response, 422, "VALIDATION_FAILED", "Text cannot contain a NULL character.");
+      return;
+    }
+    next();
+  });
 
   app.get("/", (_request, response) => {
     response.status(200).json({ service: "studynook" });
