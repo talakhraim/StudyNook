@@ -24,6 +24,7 @@ export type SessionView = {
   endsAt: string;
   capacity: number;
   seatsRemaining: number;
+  meetingUrl: string | null;
   createdAt: string;
 };
 
@@ -61,6 +62,7 @@ export type PublishSessionInput = {
   startsAt: Date;
   endsAt: Date;
   capacity: number;
+  meetingUrl?: string | null;
 };
 
 // The input to list sessionns which are what comes in from the listSessions function.
@@ -223,6 +225,7 @@ function toView(session: Session, tutorName: string): SessionView {
     endsAt: session.endsAt.toISOString(),
     capacity: session.capacity,
     seatsRemaining: session.seatsRemaining(),
+    meetingUrl: session.meetingUrl,
     createdAt: session.createdAt.toISOString(),
   };
 }

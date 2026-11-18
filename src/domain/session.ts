@@ -8,6 +8,8 @@ import { Booking } from "./booking.js";
 import { DomainError } from "./error.js";
 
 const courseCode = /^[A-Z]{3,4}[0-9]{3}$/;
+// An https link with no spaces. Only https, so a javascript: or other scheme can never be stored.
+const meetingUrlPattern = /^https:\/\/\S+$/;
 
 // --- Types -------------------------------------------------------------------
 
@@ -18,6 +20,7 @@ export type NewSessionInput = {
   startsAt: Date;
   endsAt: Date;
   capacity: number;
+  meetingUrl?: string | null;
 };
 
 // --- Checks ------------------------------------------------------------------
@@ -55,6 +58,7 @@ export class Session {
     readonly startsAt: Date,
     readonly endsAt: Date,
     readonly capacity: number,
+    readonly meetingUrl: string | null,
     readonly createdAt: Date | null,
     private readonly bookings: Booking[],
   ) {}
@@ -64,6 +68,7 @@ export class Session {
   /**
    * Builds a session that has not been saved. A bad course, topic, time, or
    * capacity throws INVALID_COURSE, INVALID_TOPIC, INVALID_TIME, or INVALID_CAPACITY.
+   * A meeting link that is not https, has spaces, or is over 500 characters throws INVALID_MEETING_URL.
    */
   static create(input: NewSessionInput): Session {
     assertCourseCode(input.course); 
@@ -79,6 +84,11 @@ export class Session {
     if (!Number.isInteger(input.capacity) || input.capacity < 1 || input.capacity > 8) {
       throw new DomainError("INVALID_CAPACITY", "Capacity must be a whole number from 1 to 8.");
     }
+    // The meeting link is optional. If given, it must be an https link of at most 500 characters.
+    const meetingUrl = input.meetingUrl ?? null;
+    if (meetingUrl !== null && (!meetingUrlPattern.test(meetingUrl) || [...meetingUrl].length > 500)) {
+      throw new DomainError("INVALID_MEETING_URL", "A meeting link must be an https:// link of at most 500 characters.");
+    }
     return new Session(
       null,
       input.tutorId,
@@ -87,6 +97,7 @@ export class Session {
       input.startsAt,
       input.endsAt,
       input.capacity,
+      meetingUrl,
       null,
       [],
     );
@@ -101,10 +112,11 @@ export class Session {
     startsAt: Date,
     endsAt: Date,
     capacity: number,
+    meetingUrl: string | null,
     createdAt: Date,
     bookings: Booking[],
   ): Session {
-    return new Session(id, tutorId, course, topic, startsAt, endsAt, capacity, createdAt, bookings);
+    return new Session(id, tutorId, course, topic, startsAt, endsAt, capacity, meetingUrl, createdAt, bookings);
   }
 
   // --- Rules ---

@@ -78,21 +78,23 @@ async function publishSession(
   response.status(201).json(published.value);
 }
 
-// Reads a NewSession body. Only the five contract fields are allowed, so a caller
+// Reads a NewSession body. Only the contract fields are allowed, so a caller
 // cannot slip in a tutorId or role. The domain checks the values themselves.
 function readNewSession(
   body: unknown,
-): { course: string; topic: string; startsAt: Date; endsAt: Date; capacity: number } | string {
+):
+  | { course: string; topic: string; startsAt: Date; endsAt: Date; capacity: number; meetingUrl: string | null }
+  | string {
   if (body === null || typeof body !== "object" || Array.isArray(body)) {
     return "Request body must be a session object.";
   }
   const record = body as Record<string, unknown>;
-  const allowed = ["course", "topic", "startsAt", "endsAt", "capacity"];
+  const allowed = ["course", "topic", "startsAt", "endsAt", "capacity", "meetingUrl"];
   const unknownField = Object.keys(record).find((key) => !allowed.includes(key));
   if (unknownField) {
     return `Request body has an unknown field: ${unknownField}.`;
   }
-  const { course, topic, startsAt, endsAt, capacity } = record;
+  const { course, topic, startsAt, endsAt, capacity, meetingUrl } = record;
   if (typeof course !== "string" || typeof topic !== "string") {
     return "course and topic are required strings.";
   }
@@ -102,7 +104,18 @@ function readNewSession(
   if (typeof capacity !== "number") {
     return "capacity is a required number.";
   }
-  return { course, topic, startsAt: new Date(startsAt), endsAt: new Date(endsAt), capacity };
+  // Optional since v1.1. Leaving it out means the session has no link.
+  if (meetingUrl !== undefined && typeof meetingUrl !== "string") {
+    return "meetingUrl must be a string when given.";
+  }
+  return {
+    course,
+    topic,
+    startsAt: new Date(startsAt),
+    endsAt: new Date(endsAt),
+    capacity,
+    meetingUrl: meetingUrl ?? null,
+  };
 }
 
 // Books one seat for the calling student.

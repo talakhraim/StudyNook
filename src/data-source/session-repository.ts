@@ -20,6 +20,7 @@ type SessionRow = {
   starts_at: Date | string;
   ends_at: Date | string;
   capacity: number;
+  meeting_url: string | null;
   created_at: Date | string;
 };
 
@@ -106,6 +107,7 @@ export class KnexSessionRepository implements SessionRepository {
         starts_at: session.startsAt,
         ends_at: session.endsAt,
         capacity: session.capacity,
+        meeting_url: session.meetingUrl,
       })
       // 2. Return the row.
       .returning<SessionRow[]>([
@@ -116,6 +118,7 @@ export class KnexSessionRepository implements SessionRepository {
         "starts_at",
         "ends_at",
         "capacity",
+        "meeting_url",
         "created_at",
       ]);
     if (!row) {
@@ -222,6 +225,7 @@ function toSession(row: SessionRow, bookings: Booking[]): Session {
     asDate(row.starts_at),
     asDate(row.ends_at),
     Number(row.capacity),
+    row.meeting_url ?? null,
     asDate(row.created_at),
     bookings,
   );
