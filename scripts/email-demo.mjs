@@ -8,6 +8,7 @@ One confirmation is accepted. Postbox is then told to refuse messages, and the
 next confirmation becomes FAILED. That booking stays CONFIRMED.
 */
 
+import { randomUUID } from "node:crypto";
 import pg from "pg";
 
 const api = process.env.API_URL ?? "http://localhost:8080";
@@ -122,7 +123,7 @@ async function post(path, body, token, correlationId) {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(token ? { authorization: `Bearer ${token}`, "idempotency-key": randomUUID() } : {}),
       ...(correlationId ? { "x-request-id": correlationId } : {}),
     },
     body: JSON.stringify(body),

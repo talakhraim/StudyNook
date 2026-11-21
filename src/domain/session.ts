@@ -9,7 +9,7 @@ import { DomainError } from "./error.js";
 
 const courseCode = /^[A-Z]{3,4}[0-9]{3}$/;
 // An https link with no spaces. Only https, so a javascript: or other scheme can never be stored.
-const meetingUrlPattern = /^https:\/\/\S+$/;
+const meetingUrlPattern = /^https:\/\/[^\s\[\]]+$/;
 
 // --- Types -------------------------------------------------------------------
 

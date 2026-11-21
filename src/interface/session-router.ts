@@ -5,11 +5,15 @@ Each handler reads the request, calls one service method, and writes the respons
 The caller (id and role) comes from the verified token in response.locals.caller.
 */
 
+import { createHash } from "node:crypto";
 import express, { type Request, type Response } from "express";
+import type { IdempotencyClaim } from "../domain/repositories.js";
 import type { StudyNookService } from "../service/studynook.js";
 import { requireCaller } from "./caller.js";
-import { sendError, sendFailure } from "./http.js";
+import { sendError } from "./http.js";
 import type { AccessCaller } from "../service/tokens.js";
+
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Creates a router for the session endpoints.
 export function createSessionRouter(studynook: StudyNookService, jwtSecret: string): express.Router {
@@ -68,14 +72,27 @@ async function publishSession(
     return;
   }
 
-  const caller = response.locals.caller as AccessCaller;
-  const published = await studynook.publishSession(caller, input);
-  if (!published.ok) {
-    sendFailure(response, published);
+  const key = readIdempotencyKey(request);
+  if (typeof key !== "string") {
+    sendError(response, 422, "VALIDATION_FAILED", key.error);
     return;
   }
-  response.setHeader("Location", `/sessions/${published.value.id}/roster`);
-  response.status(201).json(published.value);
+  const caller = response.locals.caller as AccessCaller;
+  const claim: IdempotencyClaim = {
+    userId: caller.id,
+    key,
+    operation: "createSession",
+    requestHash: requestHash("createSession", "/sessions", {
+      course: input.course,
+      topic: input.topic,
+      startsAt: (request.body as { startsAt: string }).startsAt,
+      endsAt: (request.body as { endsAt: string }).endsAt,
+      capacity: input.capacity,
+      meetingUrl: input.meetingUrl,
+    }),
+  };
+  const published = await studynook.publishSession(caller, input, claim, correlationId(response));
+  sendAttempt(response, published, true);
 }
 
 // Reads a NewSession body. Only the contract fields are allowed, so a caller
@@ -91,8 +108,8 @@ function readNewSession(
   const record = body as Record<string, unknown>;
   const allowed = ["course", "topic", "startsAt", "endsAt", "capacity", "meetingUrl"];
   const unknownField = Object.keys(record).find((key) => !allowed.includes(key));
-  if (unknownField) {
-    return `Request body has an unknown field: ${unknownField}.`;
+  if (unknownField !== undefined) {
+    return `Request body has an unknown field: ${JSON.stringify(unknownField)}.`;
   }
   const { course, topic, startsAt, endsAt, capacity, meetingUrl } = record;
   if (typeof course !== "string" || typeof topic !== "string") {
@@ -133,14 +150,74 @@ async function bookSeat(studynook: StudyNookService, request: Request, response:
     return;
   }
 
-  const caller = response.locals.caller as AccessCaller;
-  const correlationId = String(response.getHeader("X-Request-ID") ?? "");
-  const booked = await studynook.bookSeat(caller, sessionId, note, correlationId);
-  if (!booked.ok) {
-    sendFailure(response, booked);
+  const key = readIdempotencyKey(request);
+  if (typeof key !== "string") {
+    sendError(response, 422, "VALIDATION_FAILED", key.error);
     return;
   }
-  response.status(201).json(booked.value);
+  const caller = response.locals.caller as AccessCaller;
+  const claim: IdempotencyClaim = {
+    userId: caller.id,
+    key,
+    operation: "createBooking",
+    requestHash: requestHash("createBooking", `/sessions/${sessionId}/bookings`, { note }),
+  };
+  const booked = await studynook.bookSeat(caller, sessionId, note, claim, correlationId(response));
+  sendAttempt(response, booked, false);
+}
+
+function readIdempotencyKey(request: Request): string | { error: string } {
+  const key = request.header("idempotency-key");
+  if (!key) {
+    return { error: "Idempotency-Key is required." };
+  }
+  if (!uuidPattern.test(key)) {
+    return { error: "Idempotency-Key must be a UUID." };
+  }
+  return key.toLowerCase();
+}
+
+function correlationId(response: Response): string {
+  return String(response.getHeader("X-Request-ID") ?? "");
+}
+
+function sendAttempt(
+  response: Response,
+  result: { replayed: boolean; status: number; body: unknown } | { reused: true },
+  createdSession: boolean,
+): void {
+  if ("reused" in result) {
+    sendError(response, 422, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used with a different body.");
+    return;
+  }
+  if (result.replayed) {
+    response.setHeader("Idempotency-Replayed", "true");
+  }
+  if (createdSession && result.status === 201 && isRecord(result.body) && typeof result.body.id === "number") {
+    response.setHeader("Location", `/sessions/${result.body.id}/roster`);
+  }
+  response.status(result.status).json(result.body);
+}
+
+function requestHash(operation: string, path: string, payload: unknown): string {
+  return createHash("sha256").update(`${operation}\n${path}\n${stableJson(payload)}`).digest("hex");
+}
+
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map(stableJson).join(",")}]`;
+  }
+  if (isRecord(value)) {
+    return `{${Object.keys(value)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${stableJson(value[key])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 // Reads the optional NewBooking body. The only allowed field is `note`, so a caller
@@ -154,11 +231,14 @@ function readBookingNote(body: unknown): string | null | { error: string } {
   }
   const record = body as Record<string, unknown>;
   const unknownField = Object.keys(record).find((key) => key !== "note");
-  if (unknownField) {
-    return { error: `Request body has an unknown field: ${unknownField}.` };
+  if (unknownField !== undefined) {
+    return { error: `Request body has an unknown field: ${JSON.stringify(unknownField)}.` };
   }
-  if (record.note === undefined || record.note === null) {
+  if (record.note === undefined) {
     return null;
+  }
+  if (record.note === null) {
+    return { error: "note must be a string." };
   }
   if (typeof record.note !== "string") {
     return { error: "note must be a string." };

@@ -10,6 +10,7 @@
     "worker": "node --env-file=.env dist/worker.js",
     "email:demo": "node --env-file=.env scripts/email-demo.mjs",
     "race": "node scripts/race.mjs",
+    "idempotency": "node --env-file=.env scripts/idempotency.mjs",
     "conformance": "node scripts/conformance.mjs"
   },
   "engines": {

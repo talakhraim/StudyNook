@@ -47,7 +47,7 @@ function readTokenRequest(body: unknown): { email: string; password: string } | 
   }
   const record = body as Record<string, unknown>;
   const unknownField = Object.keys(record).find((key) => key !== "email" && key !== "password");
-  if (unknownField) {
+  if (unknownField !== undefined) {
     return "Request body has an unknown field.";
   }
   if (typeof record.email !== "string" || typeof record.password !== "string") {

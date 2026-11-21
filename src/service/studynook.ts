@@ -4,13 +4,13 @@ listSessions and publishSession load and save through the repositories.
 The seat count and the session checks stay on the Session object.
 */
 
+import type { Booking } from "../domain/booking.js";
 import { DomainError } from "../domain/error.js";
 import type { EmailStatus } from "../domain/outbox.js";
-import type { SessionRepository, UserRepository } from "../domain/repositories.js";
-import type { Booking } from "../domain/booking.js";
+import type { IdempotencyClaim, SessionRepository, StoredResponse, UserRepository } from "../domain/repositories.js";
 import { assertCourseCode, Session } from "../domain/session.js";
 import { accessTokenLifetimeSeconds, signAccessToken, type AccessCaller } from "./tokens.js";
-import type { Outcome } from "./outcome.js";
+import { errorDocument, type Outcome } from "./outcome.js";
 
 // --- Types -------------------------------------------------------------------
 
@@ -113,29 +113,27 @@ export class StudyNookService {
    * On success, a Session object is turned into a SessionView object.
    * POST / sessions - tutor publishes a session
    */
-  async publishSession(caller: AccessCaller, input: PublishSessionInput): Promise<Outcome<SessionView>> {
-    // 1. Check if the caller is a tutor.
-    if (caller.role !== "TUTOR") {
-      return { ok: false, code: "FORBIDDEN", message: "Only tutors can publish sessions." };
-    }
-    const tutorId = caller.id;
-    const tutor = await this.users.findById(tutorId);
-    // 2. Check if the tutor exists.
-    if (!tutor) {
-      return { ok: false, code: "UNKNOWN_CALLER", message: "This account no longer exists." };
-    }
-
-    // 3. Create a new session object.
-    let session: Session;
-    try {
-      session = Session.create({ tutorId, ...input }); // Create a new session object.
-    } catch (error) {
-      return failure(error);
-    }
-    // 4. Save the session to the database.
-    const saved = await this.sessions.insert(session); // Save the session to the database.
-    // 5. Return the session as a SessionView object.
-    return { ok: true, value: toView(saved, tutor.name) };
+  async publishSession(
+    caller: AccessCaller,
+    input: PublishSessionInput,
+    claim: IdempotencyClaim,
+    correlationId: string,
+  ): Promise<StoredResponse | { reused: true }> {
+    return this.sessions.once(claim, async (work) => {
+      try {
+        if (caller.role !== "TUTOR") {
+          return errorDocument("FORBIDDEN", "Only tutors can publish sessions.", correlationId);
+        }
+        const tutor = await this.users.findById(caller.id);
+        if (!tutor) {
+          return errorDocument("UNKNOWN_CALLER", "This account no longer exists.", correlationId);
+        }
+        const saved = await work.insert(Session.create({ tutorId: caller.id, ...input }));
+        return { status: 201, body: toView(saved, tutor.name) };
+      } catch (error) {
+        return storedFailure(error, correlationId);
+      }
+    });
   }
 
   /**
@@ -150,38 +148,35 @@ export class StudyNookService {
     caller: AccessCaller,
     sessionId: number,
     note: string | null,
+    claim: IdempotencyClaim,
     correlationId: string,
-  ): Promise<Outcome<BookingView>> {
-    // Authorization lives here, in the service layer, so the rule holds for any interface.
-    // 1. Check if the caller is a student.
-    if (caller.role !== "STUDENT") {
-      return { ok: false, code: "FORBIDDEN", message: "Only students can book a seat." };
-    }
-    // 2. Check if the session exists.
+  ): Promise<StoredResponse | { reused: true }> {
     const now = new Date();
-    let reserved;
-    try {
-      reserved = await this.sessions.reserveSeat(sessionId, caller.id, correlationId, (session) =>
-        session.book(caller.id, note, now),
-      );
-    } catch (error) {
-      return failure(error);
-    }
-    // 3. Check if the session was reserved.
-    if (!reserved) {
-      return { ok: false, code: "SESSION_NOT_FOUND", message: "Session not found." };
-    }
-    // 4. Return the booking as a BookingView object.
-    return {
-      ok: true,
-      value: toBookingView(
-        reserved.booking,
-        reserved.session,
-        reserved.tutorName,
-        reserved.confirmationEmail,
-        reserved.reminderEmail,
-      ),
-    };
+    return this.sessions.once(claim, async (work) => {
+      try {
+        if (caller.role !== "STUDENT") {
+          return errorDocument("FORBIDDEN", "Only students can book a seat.", correlationId);
+        }
+        const reserved = await work.reserveSeat(sessionId, caller.id, correlationId, (session) =>
+          session.book(caller.id, note, now),
+        );
+        if (!reserved) {
+          return errorDocument("SESSION_NOT_FOUND", "Session not found.", correlationId);
+        }
+        return {
+          status: 201,
+          body: toBookingView(
+            reserved.booking,
+            reserved.session,
+            reserved.tutorName,
+            reserved.confirmationEmail,
+            reserved.reminderEmail,
+          ),
+        };
+      } catch (error) {
+        return storedFailure(error, correlationId);
+      }
+    });
   }
 
   /**
@@ -271,6 +266,14 @@ function toBookingView(
 function failure(error: unknown): Outcome<never> {
   if (error instanceof DomainError) {
     return { ok: false, code: error.code, message: error.message };
+  }
+  throw error;
+}
+
+// A domain rule becomes the stored error. Anything else still rolls the attempt back.
+function storedFailure(error: unknown, correlationId: string): { status: number; body: unknown } {
+  if (error instanceof DomainError) {
+    return errorDocument(error.code, error.message, correlationId);
   }
   throw error;
 }

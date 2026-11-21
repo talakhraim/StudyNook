@@ -25,6 +25,32 @@ export type ReservedSeat = {
   reminderEmail: EmailStatus;
 };
 
+// One Idempotency-Key attempt. The hash is of the operation, path, and body.
+export type IdempotencyClaim = {
+  userId: number;
+  key: string;
+  operation: "createSession" | "createBooking";
+  requestHash: string;
+};
+
+// What an idempotent call returns to the handler: the first result, or a replay of it.
+export type StoredResponse = {
+  status: number;
+  body: unknown;
+  replayed: boolean;
+};
+
+// The writes that share the idempotency key's transaction.
+export type UnitOfWork = {
+  insert(session: Session): Promise<Session>;
+  reserveSeat(
+    sessionId: number,
+    studentId: number,
+    correlationId: string,
+    book: (session: Session) => Booking,
+  ): Promise<ReservedSeat | null>;
+};
+
 // --- Repositories ------------------------------------------------------------
 
 // A repository for users.
@@ -36,17 +62,13 @@ export interface UserRepository {
 // A repository for sessions.
 export interface SessionRepository {
   listUpcoming(now: Date, course?: string): Promise<ScheduledSession[]>;
-  insert(session: Session): Promise<Session>;
   /**
-   * Takes a seat in one transaction, with the session row and then the student
-   * row locked. `book` is the domain rule (Session.book); if it throws, nothing
-   * is saved. The same transaction inserts the confirmation and reminder outbox
-   * rows. Returns null when the session does not exist.
+   * Runs `perform` once for this key. A second call with the same key replays
+   * the stored response. A second call with a different request returns `{ reused: true }`.
+   * The key row, the session or booking, and the outbox rows commit together.
    */
-  reserveSeat(
-    sessionId: number,
-    studentId: number,
-    correlationId: string,
-    book: (session: Session) => Booking,
-  ): Promise<ReservedSeat | null>;
+  once(
+    claim: IdempotencyClaim,
+    perform: (work: UnitOfWork) => Promise<{ status: number; body: unknown }>,
+  ): Promise<StoredResponse | { reused: true }>;
 }
