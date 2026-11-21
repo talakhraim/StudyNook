@@ -34,9 +34,12 @@ allow-x00 = false
 enabled = false
 
 # Only a student can book a seat, so booking is tested as student01.
+# scripts/conformance.mjs publishes one future session and passes its id here.
+# Without that, generated ids miss and the 422 share fails the run.
 [[operations]]
 include-name = "POST /sessions/{sessionId}/bookings"
 headers = { Authorization = "Bearer ${STUDENT_TOKEN}" }
+parameters = { sessionId = "${SESSION_ID}" }
 
 # --- Waiting on #7 ----------------------------------------------------------
 # The server does not check the Idempotency-Key header yet, so a missing or

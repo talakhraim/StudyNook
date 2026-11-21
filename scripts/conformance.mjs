@@ -5,8 +5,9 @@ Conformance check (issue #2): does the running API keep the promises in openapi.
   API_URL=http://host:8080 npm run conformance
   CONTRACT=old-openapi.yaml npm run conformance   (check against an earlier contract version)
 
-Logs in as the demo tutor and student01, then runs Schemathesis with
-schemathesis.toml. Schemathesis must be installed: pip install schemathesis==4.33.4
+Logs in as the demo tutor and student01, publishes one session that starts
+in the future, then runs Schemathesis with schemathesis.toml. Booking is
+aimed at that session. Schemathesis must be installed: pip install schemathesis==4.33.4
 Any extra arguments are passed to Schemathesis, for example:
   npm run conformance -- --max-examples 20
 */
@@ -16,6 +17,32 @@ import { spawnSync } from "node:child_process";
 const api = process.env.API_URL ?? "http://localhost:8080";
 const contract = process.env.CONTRACT ?? "openapi.yaml";
 const password = process.env.DEMO_PASSWORD ?? "studynook";
+
+// One real, not-yet-started session. Random session ids are missing, and the
+// resulting mix of 404 and 422 makes Schemathesis fail the run.
+async function publishFutureSession(token) {
+  const startsAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+  startsAt.setUTCMinutes(0, 0, 0);
+  const endsAt = new Date(startsAt.getTime() + 60 * 60 * 1000);
+  const response = await fetch(`${api}/sessions`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      course: "COMP248",
+      topic: "Conformance booking target",
+      startsAt: startsAt.toISOString(),
+      endsAt: endsAt.toISOString(),
+      capacity: 6,
+    }),
+  });
+  if (response.status !== 201) {
+    throw new Error(`Could not publish a session for the booking check (${response.status}).`);
+  }
+  return String((await response.json()).id);
+}
 
 async function login(email) {
   const response = await fetch(`${api}/auth/token`, {
@@ -31,13 +58,19 @@ async function login(email) {
 
 const tutorToken = await login("tutor@studynook.test");
 const studentToken = await login("student01@studynook.test");
+const sessionId = await publishFutureSession(tutorToken);
 
 const result = spawnSync(
   "schemathesis",
   ["--config-file", "schemathesis.toml", "run", contract, "--url", api, ...process.argv.slice(2)],
   {
     stdio: "inherit",
-    env: { ...process.env, TUTOR_TOKEN: tutorToken, STUDENT_TOKEN: studentToken },
+    env: {
+      ...process.env,
+      TUTOR_TOKEN: tutorToken,
+      STUDENT_TOKEN: studentToken,
+      SESSION_ID: sessionId,
+    },
   },
 );
 
