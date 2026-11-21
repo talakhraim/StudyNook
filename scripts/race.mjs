@@ -14,6 +14,8 @@ Without the row lock, several requests read "seats left" before anyone inserts,
 so more than 8 would get 201 and seatsRemaining would go negative.
 */
 
+import { randomUUID } from "node:crypto";
+
 const api = process.env.API_URL ?? "http://localhost:8080";
 const password = process.env.DEMO_PASSWORD ?? "studynook";
 const students = 30;
@@ -25,7 +27,7 @@ async function post(path, body, token) {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(token ? { authorization: `Bearer ${token}`, "idempotency-key": randomUUID() } : {}),
     },
     body: JSON.stringify(body),
   });

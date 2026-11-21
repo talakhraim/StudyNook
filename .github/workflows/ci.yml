@@ -1,5 +1,5 @@
 # Four checks on every pull request and on main: the project builds, the health endpoints answer,
-# the race script holds at 8 seats, and the running API matches openapi.yaml.
+# the race script holds at 8 seats, the idempotency script replays one key, and the running API matches openapi.yaml.
 
 name: CI
 
@@ -123,6 +123,8 @@ jobs:
           exit 1
       - name: Run the 30-student race
         run: npm run race
+      - name: Run the idempotency checks
+        run: npm run idempotency
 
   conformance:
     name: Conformance

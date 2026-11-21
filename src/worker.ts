@@ -6,6 +6,7 @@ It reads the outbox and calls Postbox. The booking API does not wait for it.
 import { loadWorkerConfig } from "./config.js";
 import { createDatabase } from "./data-source/knex.js";
 import { KnexOutboxRepository } from "./data-source/outbox-repository.js";
+import { forgetExpiredIdempotencyKeys } from "./data-source/session-repository.js";
 import { migrateLatest } from "./data-source/setup.js";
 import { EmailWorker } from "./worker/email-worker.js";
 import { PostboxClient } from "./worker/postbox-client.js";
@@ -31,6 +32,7 @@ const worker = new EmailWorker(new KnexOutboxRepository(database), new PostboxCl
   maxAttempts: config.emailMaxAttempts,
   backoffMs: config.emailBackoffMs,
   pollMs: config.emailPollMs,
+  purgeIdempotencyKeys: () => forgetExpiredIdempotencyKeys(database),
 });
 
 console.log(

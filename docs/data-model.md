@@ -11,6 +11,7 @@ All timestamps are `timestamptz` (stored in UTC).
 | `002_add_outbox` | Nov 10–16 | `outbox` (confirmation and reminder emails) |
 | `003_add_outbox_retry` | Nov 17 | nullable `outbox.next_attempt_at` |
 | `004_add_meeting_url` | Nov 23–29 | nullable `sessions.meeting_url` (contract v1.1) |
+| `005_add_idempotency_keys` | Nov 21 | `idempotency_keys` |
 
 ## Tables in `001_initial_schema`
 
@@ -94,7 +95,7 @@ and, after a failed try, sets `next_attempt_at` instead of sleeping.
 
 ### `idempotency_keys`
 
-Not created by `001_initial_schema`. This table arrives with the idempotency work.
+Created by `005_add_idempotency_keys`.
 
 | Column | Type | Rules |
 |---|---|---|

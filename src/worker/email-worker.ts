@@ -14,6 +14,7 @@ export type WorkerOptions = {
   maxAttempts: number;
   backoffMs: number;
   pollMs: number;
+  purgeIdempotencyKeys: () => Promise<void>;
 };
 
 export class EmailWorker {
@@ -51,6 +52,7 @@ export class EmailWorker {
    * Returns how many rows were taken.
    */
   async runOnce(now: Date): Promise<number> {
+    await this.options.purgeIdempotencyKeys();
     let count = 0;
     while (!this.stopped) {
       const worked = await this.outbox.withNextDue(now, (email, trx) => this.deliver(email, trx));

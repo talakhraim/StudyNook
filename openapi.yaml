@@ -751,11 +751,11 @@ components:
           example: 6
         meetingUrl:
           type: string
-          pattern: '^https://\S+$'
+          pattern: '^https://[^\s\[\]]+$'
           maxLength: 500
           description: >-
             Added in v1.1. Optional link to join the session online. Must be an
-            https link with no spaces. Leave it out for an in-person session.
+            https link with no spaces or brackets. Leave it out for an in-person session.
           example: https://concordia.zoom.us/j/1234567890
 
     Session:

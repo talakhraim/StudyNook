@@ -13,6 +13,7 @@ Any extra arguments are passed to Schemathesis, for example:
 */
 
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 
 const api = process.env.API_URL ?? "http://localhost:8080";
 const contract = process.env.CONTRACT ?? "openapi.yaml";
@@ -29,6 +30,7 @@ async function publishFutureSession(token) {
     headers: {
       "content-type": "application/json",
       authorization: `Bearer ${token}`,
+      "idempotency-key": randomUUID(),
     },
     body: JSON.stringify({
       course: "COMP248",
@@ -70,6 +72,7 @@ const result = spawnSync(
       TUTOR_TOKEN: tutorToken,
       STUDENT_TOKEN: studentToken,
       SESSION_ID: sessionId,
+      SCHEMATHESIS_HOOKS: "scripts/conformance_hooks.py",
     },
   },
 );

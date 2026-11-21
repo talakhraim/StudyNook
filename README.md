@@ -132,7 +132,7 @@ pip install schemathesis==4.33.4
 npm run conformance
 ```
 
-Schemathesis sends generated requests to the running API and checks that every answer matches `openapi.yaml`: status codes, headers, and body schemas, including the error shape. `scripts/conformance.mjs` logs in as the demo tutor and `student01`, so publishing is tested as a tutor and booking as a student. `schemathesis.toml` lists the operations that are not built yet and the checks that wait on #7 and #15.
+Schemathesis sends generated requests to the running API and checks that every answer matches `openapi.yaml`: status codes, headers, and body schemas, including the error shape. `scripts/conformance.mjs` logs in as the demo tutor and `student01`, so publishing is tested as a tutor and booking as a student. `schemathesis.toml` lists the operations that are not built yet and the checks that wait on #15.
 
 To show that v1.0 clients still work after contract v1.1, run the v1.0 contract, unchanged, against the current API. The Git tag `contract-v1.0` marks it:
 
@@ -143,7 +143,7 @@ CONTRACT=/tmp/openapi-v1.0.yaml npm run conformance
 
 ### Checks
 
-GitHub Actions runs four jobs on every pull request and on `main`: the TypeScript build and the Docker image, `/health/live` and `/health/ready` against Postgres, `npm run race`, and `npm run conformance`. The conformance job checks the API against both the current contract and the v1.0 contract, and keeps both outputs as the `conformance-report` artifact.
+GitHub Actions runs four jobs on every pull request and on `main`: the TypeScript build and the Docker image, `/health/live` and `/health/ready` against Postgres, `npm run race` followed by `npm run idempotency`, and `npm run conformance`. The conformance job checks the API against both the current contract and the v1.0 contract, and keeps both outputs as the `conformance-report` artifact.
 
 ## Repository layout
 

@@ -34,23 +34,12 @@ allow-x00 = false
 enabled = false
 
 # Only a student can book a seat, so booking is tested as student01.
-# scripts/conformance.mjs publishes one future session and passes its id here.
-# Without that, generated ids miss and the 422 share fails the run.
+# scripts/conformance_hooks.py gives each schema-valid create and booking its own
+# Idempotency-Key, points bookings at the published session, and moves a session
+# that would already have ended into the future. Invalid data is left alone.
 [[operations]]
 include-name = "POST /sessions/{sessionId}/bookings"
 headers = { Authorization = "Bearer ${STUDENT_TOKEN}" }
-parameters = { sessionId = "${SESSION_ID}" }
-
-# --- Waiting on #7 ----------------------------------------------------------
-# The server does not check the Idempotency-Key header yet, so a missing or
-# non-UUID key is accepted. Remove both blocks when #7 is done.
-[[operations]]
-include-name = "POST /sessions"
-checks = { negative_data_rejection = { enabled = false }, missing_required_header = { enabled = false } }
-
-[[operations]]
-include-name = "POST /sessions/{sessionId}/bookings"
-checks = { negative_data_rejection = { enabled = false }, missing_required_header = { enabled = false } }
 
 # --- Not built yet -----------------------------------------------------------
 # These operations are in the contract but have no route yet.
