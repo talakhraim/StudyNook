@@ -190,6 +190,22 @@ export class KnexSessionRepository implements SessionRepository {
       return details ?? null;
     });
   }
+
+  /**
+   * Every booking the student has, cancelled ones included, soonest session first.
+   * GET /me/bookings - List your own bookings
+   */
+  async listBookingsFor(studentId: number): Promise<BookingDetails[]> {
+    const rows = await this.database<BookingRow>("bookings")
+      .join("sessions", "sessions.id", "bookings.session_id")
+      .where("bookings.student_id", studentId)
+      .orderBy([
+        { column: "sessions.starts_at", order: "asc" },
+        { column: "bookings.id", order: "asc" },
+      ])
+      .select("bookings.*");
+    return loadBookingDetails(this.database, rows.map(toBooking));
+  }
 }
 
 // Deletes keys older than 24 hours. The worker calls this on each pass.

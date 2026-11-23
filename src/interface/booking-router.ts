@@ -1,6 +1,6 @@
 /*
-DELETE /bookings/{bookingId}.
-The route requires a bearer token. Each handler reads the request, calls one
+DELETE /bookings/{bookingId} and GET /me/bookings.
+Both routes require a bearer token. Each handler reads the request, calls one
 service method, and writes the response. The service checks that the caller
 is a student and that the booking is theirs.
 */
@@ -20,6 +20,7 @@ export function createBookingRouter(studynook: StudyNookService, jwtSecret: stri
   const router = express.Router();
   const caller = requireCaller(jwtSecret);
   router.delete("/bookings/:bookingId", caller, (request, response) => cancelBooking(studynook, request, response)); // Cancel your own booking (students only).
+  router.get("/me/bookings", caller, (_request, response) => listMyBookings(studynook, response)); // List your own bookings (students only).
   return router;
 }
 
@@ -43,4 +44,15 @@ async function cancelBooking(studynook: StudyNookService, request: Request, resp
     return;
   }
   response.status(200).json(cancelled.value);
+}
+
+// Lists the calling student's own bookings.
+async function listMyBookings(studynook: StudyNookService, response: Response): Promise<void> {
+  const caller = response.locals.caller as AccessCaller;
+  const listed = await studynook.listMyBookings(caller);
+  if (!listed.ok) {
+    sendFailure(response, listed);
+    return;
+  }
+  response.status(200).json({ items: listed.value });
 }

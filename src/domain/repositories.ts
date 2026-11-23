@@ -78,4 +78,6 @@ export interface SessionRepository {
    * throws, nothing is saved.
    */
   cancelBooking(bookingId: number, change: (booking: Booking, session: Session) => void): Promise<BookingDetails | null>;
+  // Every booking the student has, cancelled ones included, soonest session first.
+  listBookingsFor(studentId: number): Promise<BookingDetails[]>;
 }

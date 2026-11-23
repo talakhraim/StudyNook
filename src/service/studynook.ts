@@ -210,6 +210,19 @@ export class StudyNookService {
   }
 
   /**
+   * Lists the calling student's own bookings. A tutor returns FORBIDDEN.
+   * The student id comes from the token, so there is no way to ask for someone else's.
+   * GET /me/bookings - List your own bookings
+   */
+  async listMyBookings(caller: AccessCaller): Promise<Outcome<BookingView[]>> {
+    if (caller.role !== "STUDENT") {
+      return { ok: false, code: "FORBIDDEN", message: "Only students have bookings." };
+    }
+    const bookings = await this.sessions.listBookingsFor(caller.id);
+    return { ok: true, value: bookings.map(toBookingView) };
+  }
+
+  /**
    * Checks an email and password, then signs a token for that account.
    * A wrong email and a wrong password both return INVALID_CREDENTIALS.
    * POST /auth/token - Login a user and get a token

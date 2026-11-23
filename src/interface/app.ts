@@ -50,7 +50,7 @@ export function createApp(studynook: StudyNookService, options: AppOptions): exp
 
   app.use("/sessions", createSessionRouter(studynook, options.jwtSecret)); // Mount the session router.
 
-  app.use(createBookingRouter(studynook, options.jwtSecret)); // Mount DELETE /bookings/{id}.
+  app.use(createBookingRouter(studynook, options.jwtSecret)); // Mount DELETE /bookings/{id} and GET /me/bookings.
 
   app.use("/health", createHealthRouter(options.databaseAcceptsTraffic)); // Mount the health checks.
 
