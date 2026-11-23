@@ -132,7 +132,7 @@ pip install schemathesis==4.33.4
 npm run conformance
 ```
 
-Schemathesis sends generated requests to the running API and checks that every answer matches `openapi.yaml`: status codes, headers, and body schemas, including the error shape. `scripts/conformance.mjs` logs in as the demo tutor and `student01`, so publishing is tested as a tutor and booking as a student. `schemathesis.toml` lists the operations that are not built yet and the checks that wait on #15.
+Schemathesis sends generated requests to the running API and checks that every answer matches `openapi.yaml`: status codes, headers, and body schemas, including the error shape. `scripts/conformance.mjs` logs in as the demo tutor and `student01`, so publishing and the roster are tested as a tutor, and booking, cancelling, and listing your own bookings as a student. `schemathesis.toml` lists the check that waits on #15.
 
 To show that v1.0 clients still work after contract v1.1, run the v1.0 contract, unchanged, against the current API. The Git tag `contract-v1.0` marks it:
 

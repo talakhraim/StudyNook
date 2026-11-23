@@ -2,7 +2,8 @@
 
 Schemathesis reuses one Idempotency-Key while it changes the body, and it
 generates date ranges that already ended. Both are valid JSON Schema and both
-are 422 here, which fails the run. Each valid call gets its own key. A session
+are 422 here, which fails the run. Each valid call gets its own key. Valid
+bookings and roster reads go to the tutor's published session. A session
 that would already have ended is moved into the future, keeping a positive
 duration. Invalid keys, invalid session ids, and invalid timestamps are left
 alone so the negative checks still run. Sending one key twice is covered by
@@ -78,4 +79,6 @@ def before_call(context, case, **kwargs):
         _open_window(case)
     elif method == "POST" and path.endswith("/bookings"):
         _fresh_key(case)
+        case.path_parameters["sessionId"] = int(os.environ["SESSION_ID"])
+    elif method == "GET" and path.endswith("/roster"):
         case.path_parameters["sessionId"] = int(os.environ["SESSION_ID"])
