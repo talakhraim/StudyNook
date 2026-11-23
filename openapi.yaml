@@ -373,7 +373,8 @@ paths:
         key. Cancelling an already-cancelled booking returns `200` with the
         same cancelled booking and changes nothing.
         Business rule: a booking cannot be cancelled once its session has
-        started (`422`).
+        started (`422`). Emails of a cancelled booking that were not sent yet
+        are never sent, and stay `PENDING`.
       parameters:
         - $ref: '#/components/parameters/BookingId'
         - $ref: '#/components/parameters/RequestId'

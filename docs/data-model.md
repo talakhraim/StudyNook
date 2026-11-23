@@ -10,7 +10,7 @@ All timestamps are `timestamptz` (stored in UTC).
 | `001_initial_schema` | Oct 19–25 | `users`, `sessions`, `bookings` |
 | `002_add_outbox` | Nov 10–16 | `outbox` (confirmation and reminder emails) |
 | `003_add_outbox_retry` | Nov 17 | nullable `outbox.next_attempt_at` |
-| `004_add_meeting_url` | Nov 23–29 | nullable `sessions.meeting_url` (contract v1.1) |
+| `004_add_meeting_url` | Nov 18 | nullable `sessions.meeting_url` (contract v1.1) |
 | `005_add_idempotency_keys` | Nov 21 | `idempotency_keys` |
 
 ## Tables in `001_initial_schema`
@@ -174,6 +174,9 @@ Cancelling does not need the session lock. A booking that runs at the same
 moment either sees the seat as still taken (and may answer `SESSION_FULL`) or
 sees it freed. Neither case can overbook, because cancelling only lowers the count.
 
+The ownership check is in the service: someone else's booking gets the same
+`404` as a missing one. A cancelled booking's emails are not sent (see below).
+
 ### Publish a session (`POST /sessions`)
 
 One transaction: insert the idempotency key (same duplicate handling as booking),
@@ -187,8 +190,11 @@ booking request only inserts the rows.
 
 ## Sending the email
 
-A separate worker process reads `outbox` rows whose `send_after` has passed
-and whose `next_attempt_at` is null or already due. It locks that row, so a
+A separate worker process reads `outbox` rows whose `send_after` has passed,
+whose `next_attempt_at` is null or already due, and whose booking is still
+`CONFIRMED`. A cancelled booking's emails stay `PENDING` and are never sent.
+The booking status is checked in a subquery, so the worker locks only the
+outbox row, never the booking. It locks that row, so a
 second worker skips it. It calls Postbox with the outbox row id as the
 idempotency key. Each call times out. A row is tried at most 3 times. After a
 failed try the worker sets `next_attempt_at` (500 ms, then 1 s, with the

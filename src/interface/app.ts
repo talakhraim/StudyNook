@@ -1,6 +1,6 @@
 /*
 This code creates an Express application.
-It mounts the public login router and the protected session router.
+It mounts the public login router and the protected session and booking routers.
 A handler calls a service method and writes the HTTP response.
 */
 
@@ -12,6 +12,7 @@ import swaggerUi from "swagger-ui-express";
 import { parse } from "yaml";
 import type { StudyNookService } from "../service/studynook.js";
 import { createAuthRouter } from "./auth-router.js";
+import { createBookingRouter } from "./booking-router.js";
 import { createHealthRouter } from "./health-router.js";
 import { assignCorrelationId, logRequest, sendError } from "./http.js";
 import { createSessionRouter } from "./session-router.js";
@@ -48,6 +49,8 @@ export function createApp(studynook: StudyNookService, options: AppOptions): exp
   app.use("/auth", createAuthRouter(studynook, options.jwtSecret)); // Mount the auth router.
 
   app.use("/sessions", createSessionRouter(studynook, options.jwtSecret)); // Mount the session router.
+
+  app.use(createBookingRouter(studynook, options.jwtSecret)); // Mount DELETE /bookings/{id}.
 
   app.use("/health", createHealthRouter(options.databaseAcceptsTraffic)); // Mount the health checks.
 

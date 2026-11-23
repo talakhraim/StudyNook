@@ -64,11 +64,16 @@ export class Booking {
 
   /**
    * Marks the booking cancelled and records when. A booking that is already
-   * cancelled stays as it is.
+   * cancelled stays as it is, even after the session started, so cancelling
+   * twice gives the same result. A confirmed seat in a session that already
+   * started throws SESSION_ALREADY_STARTED.
    */
-  cancel(at: Date): void {
+  cancel(at: Date, sessionStartsAt: Date): void {
     if (this.status === "CANCELLED") {
       return;
+    }
+    if (at >= sessionStartsAt) {
+      throw new DomainError("SESSION_ALREADY_STARTED", "This session has already started, so the booking can't be cancelled.");
     }
     this.status = "CANCELLED";
     this.cancelledAt = at;

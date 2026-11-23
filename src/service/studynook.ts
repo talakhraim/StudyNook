@@ -7,7 +7,13 @@ The seat count and the session checks stay on the Session object.
 import type { Booking } from "../domain/booking.js";
 import { DomainError } from "../domain/error.js";
 import type { EmailStatus } from "../domain/outbox.js";
-import type { IdempotencyClaim, SessionRepository, StoredResponse, UserRepository } from "../domain/repositories.js";
+import type {
+  BookingDetails,
+  IdempotencyClaim,
+  SessionRepository,
+  StoredResponse,
+  UserRepository,
+} from "../domain/repositories.js";
 import { assertCourseCode, Session } from "../domain/session.js";
 import { accessTokenLifetimeSeconds, signAccessToken, type AccessCaller } from "./tokens.js";
 import { errorDocument, type Outcome } from "./outcome.js";
@@ -28,7 +34,7 @@ export type SessionView = {
   createdAt: string;
 };
 
-// The view of a new booking built for the client.
+// The view of a booking built for the client.
 export type BookingView = {
   id: number;
   session: {
@@ -45,7 +51,6 @@ export type BookingView = {
   reminderEmail: EmailStatus;
   createdAt: string;
   cancelledAt: string | null;
-  seatsRemaining: number;
 };
 
 // The token a successful login returns which is what comes back from the login function.
@@ -163,20 +168,45 @@ export class StudyNookService {
         if (!reserved) {
           return errorDocument("SESSION_NOT_FOUND", "Session not found.", correlationId);
         }
+        // Only a new booking reports the seats left, right after it took one.
         return {
           status: 201,
-          body: toBookingView(
-            reserved.booking,
-            reserved.session,
-            reserved.tutorName,
-            reserved.confirmationEmail,
-            reserved.reminderEmail,
-          ),
+          body: { ...toBookingView(reserved), seatsRemaining: reserved.session.seatsRemaining() },
         };
       } catch (error) {
         return storedFailure(error, correlationId);
       }
     });
+  }
+
+  /**
+   * Cancels a booking for the calling student. A tutor returns FORBIDDEN.
+   * Someone else's booking returns BOOKING_NOT_FOUND, the same as a missing
+   * one, so a student cannot learn which booking ids exist. A booking whose
+   * session already started returns SESSION_ALREADY_STARTED. Cancelling an
+   * already-cancelled booking returns it unchanged.
+   * DELETE /bookings/{bookingId} - Cancel your own booking
+   */
+  async cancelBooking(caller: AccessCaller, bookingId: number): Promise<Outcome<BookingView>> {
+    if (caller.role !== "STUDENT") {
+      return { ok: false, code: "FORBIDDEN", message: "Only students can cancel a booking." };
+    }
+    const now = new Date();
+    try {
+      const cancelled = await this.sessions.cancelBooking(bookingId, (booking, session) => {
+        // The per-user rule: only the student who holds the booking may cancel it.
+        if (booking.studentId !== caller.id) {
+          throw new DomainError("BOOKING_NOT_FOUND", "Booking not found.");
+        }
+        booking.cancel(now, session.startsAt);
+      });
+      if (!cancelled) {
+        return { ok: false, code: "BOOKING_NOT_FOUND", message: "Booking not found." };
+      }
+      return { ok: true, value: toBookingView(cancelled) };
+    } catch (error) {
+      return failure(error);
+    }
   }
 
   /**
@@ -227,21 +257,16 @@ function toView(session: Session, tutorName: string): SessionView {
 
 /**
  * Turns a saved booking into the plain view a caller receives.
- * The email statuses are the outbox rows written in the booking transaction.
+ * The email statuses come from the booking's two outbox rows.
  */
-function toBookingView(
-  booking: Booking,
-  session: Session,
-  tutorName: string,
-  confirmationEmail: EmailStatus,
-  reminderEmail: EmailStatus,
-): BookingView {
-  if (booking.id === null || session.id === null) {
-    throw new Error("A booking view needs a saved booking.");
+function toBookingView(details: BookingDetails): BookingView {
+  const { booking, session, tutorName, confirmationEmail, reminderEmail } = details;
+  if (session.id === null) {
+    throw new Error("A booking view needs a saved session.");
   }
   const cancelledAt = booking.cancelledAtTime();
   return {
-    id: booking.id,
+    id: savedBookingId(booking),
     session: {
       id: session.id,
       course: session.course,
@@ -256,8 +281,15 @@ function toBookingView(
     reminderEmail,
     createdAt: booking.createdAt.toISOString(),
     cancelledAt: cancelledAt === null ? null : cancelledAt.toISOString(),
-    seatsRemaining: session.seatsRemaining(),
   };
+}
+
+// A booking read from the database always has an id.
+function savedBookingId(booking: Booking): number {
+  if (booking.id === null) {
+    throw new Error("A booking view needs a saved booking.");
+  }
+  return booking.id;
 }
 
 /**

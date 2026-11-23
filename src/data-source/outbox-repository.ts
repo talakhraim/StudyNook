@@ -34,7 +34,10 @@ export class KnexOutboxRepository {
   constructor(private readonly database: Knex) {}
 
   /**
-   * Locks the next pending row whose send time and retry time have both arrived.
+   * Locks the next pending row whose send time and retry time have both arrived
+   * and whose booking is still CONFIRMED. A cancelled booking's emails are never
+   * sent and stay PENDING. The booking is checked in a subquery, so only the
+   * outbox row is locked, never the booking.
    * Another worker's SKIP LOCKED passes over that row until this transaction ends.
    * `handle` runs while the lock is held, including the Postbox call.
    * Returns false when nothing is due.
@@ -50,6 +53,12 @@ export class KnexOutboxRepository {
         .andWhere((builder) => {
           builder.whereNull("next_attempt_at").orWhere("next_attempt_at", "<=", now);
         })
+        .whereExists(
+          trx("bookings")
+            .select("bookings.id")
+            .whereRaw("bookings.id = outbox.booking_id")
+            .andWhere("bookings.status", "CONFIRMED"),
+        )
         .orderBy("send_after", "asc")
         .forUpdate()
         .skipLocked()

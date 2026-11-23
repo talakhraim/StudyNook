@@ -16,8 +16,9 @@ export type ScheduledSession = {
   tutorName: string;
 };
 
-// The result of taking a seat: the saved booking and the session it is in.
-export type ReservedSeat = {
+// A saved booking, the session it is in, and the status of its two emails.
+// Booking, cancelling, and listing a student's bookings all return this.
+export type BookingDetails = {
   booking: Booking;
   session: Session;
   tutorName: string;
@@ -48,7 +49,7 @@ export type UnitOfWork = {
     studentId: number,
     correlationId: string,
     book: (session: Session) => Booking,
-  ): Promise<ReservedSeat | null>;
+  ): Promise<BookingDetails | null>;
 };
 
 // --- Repositories ------------------------------------------------------------
@@ -71,4 +72,10 @@ export interface SessionRepository {
     claim: IdempotencyClaim,
     perform: (work: UnitOfWork) => Promise<{ status: number; body: unknown }>,
   ): Promise<StoredResponse | { reused: true }>;
+  /**
+   * Locks the booking row, runs `change` on it, and saves the result, in one
+   * transaction. Returns null when the booking does not exist. If `change`
+   * throws, nothing is saved.
+   */
+  cancelBooking(bookingId: number, change: (booking: Booking, session: Session) => void): Promise<BookingDetails | null>;
 }

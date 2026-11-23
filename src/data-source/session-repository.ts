@@ -7,8 +7,8 @@ import type { Knex } from "knex";
 import { Booking, type BookingStatus } from "../domain/booking.js";
 import { emailsForBooking, type EmailStatus } from "../domain/outbox.js";
 import type {
+  BookingDetails,
   IdempotencyClaim,
-  ReservedSeat,
   ScheduledSession,
   SessionRepository,
   StoredResponse,
@@ -54,6 +54,13 @@ type StudentRow = {
   id: number;
   email: string;
   name: string;
+};
+
+// The columns of an outbox row that say how a booking's email is doing.
+type EmailRow = {
+  booking_id: number;
+  kind: string;
+  status: string;
 };
 
 // --- Queries -----------------------------------------------------------------
@@ -149,6 +156,40 @@ export class KnexSessionRepository implements SessionRepository {
       return { replayed: true, status: Number(row.response_status), body: row.response_body };
     }
   }
+
+  /**
+   * Cancels one booking. Only the booking row is locked. Cancelling can only
+   * free a seat, so it can never overbook and does not need the session lock.
+   * A second cancel of the same booking waits on that lock, then sees the
+   * booking already cancelled.
+   * DELETE /bookings/{bookingId} - Cancel your own booking
+   */
+  async cancelBooking(
+    bookingId: number,
+    change: (booking: Booking, session: Session) => void,
+  ): Promise<BookingDetails | null> {
+    return this.database.transaction(async (trx) => {
+      const row = await trx<BookingRow>("bookings").where({ id: bookingId }).forUpdate().first();
+      if (!row) {
+        return null;
+      }
+      const sessionRow = await trx<SessionRow>("sessions").where({ id: row.session_id }).first();
+      if (!sessionRow) {
+        throw new Error("The booking's session does not exist.");
+      }
+      const booking = toBooking(row);
+      // `change` only needs the session's start time, so its bookings are not loaded.
+      change(booking, toSession(sessionRow, []));
+      if (booking.currentStatus() !== row.status) {
+        await trx("bookings").where({ id: bookingId }).update({
+          status: booking.currentStatus(),
+          cancelled_at: booking.cancelledAtTime(),
+        });
+      }
+      const [details] = await loadBookingDetails(trx, [booking]);
+      return details ?? null;
+    });
+  }
 }
 
 // Deletes keys older than 24 hours. The worker calls this on each pass.
@@ -191,7 +232,7 @@ async function reserveSeat(
   studentId: number,
   correlationId: string,
   book: (session: Session) => Booking,
-): Promise<ReservedSeat | null> {
+): Promise<BookingDetails | null> {
   const sessionRow = await trx<SessionRow>("sessions").where({ id: sessionId }).forUpdate().first();
   if (!sessionRow) {
     return null;
@@ -249,6 +290,40 @@ async function reserveSeat(
   };
 }
 
+/**
+ * Adds each booking's session, tutor name, and email statuses, keeping the order given.
+ * The sessions come back without their bookings, so they are for reading the
+ * session's details only, not for counting seats.
+ */
+async function loadBookingDetails(database: Knex, bookings: Booking[]): Promise<BookingDetails[]> {
+  if (bookings.length === 0) {
+    return [];
+  }
+  const sessionIds = [...new Set(bookings.map((booking) => booking.sessionId))];
+  const sessionRows = await database<SessionRow>("sessions").whereIn("id", sessionIds);
+  const sessions = new Map(sessionRows.map((row) => [row.id, toSession(row, [])]));
+  const tutorIds = [...new Set(sessionRows.map((row) => row.tutor_id))];
+  const tutorRows = await database<TutorRow>("users").whereIn("id", tutorIds).select("id", "name");
+  const tutorNames = new Map(tutorRows.map((row) => [row.id, row.name]));
+  const emailRows = await database<EmailRow>("outbox")
+    .whereIn("booking_id", bookings.map(savedId))
+    .select("booking_id", "kind", "status");
+  return bookings.map((booking) => {
+    const session = sessions.get(booking.sessionId);
+    if (!session) {
+      throw new Error(`Session ${booking.sessionId} does not exist.`);
+    }
+    const emails = emailRows.filter((email) => email.booking_id === savedId(booking));
+    return {
+      booking,
+      session,
+      tutorName: tutorNames.get(session.tutorId) ?? "",
+      confirmationEmail: emailStatus(emails, "CONFIRMATION"),
+      reminderEmail: emailStatus(emails, "REMINDER"),
+    };
+  });
+}
+
 function isIdempotencyConflict(error: unknown): boolean {
   const candidate = (error ?? {}) as { code?: string; constraint?: string; cause?: { code?: string; constraint?: string } };
   const code = candidate.code ?? candidate.cause?.code;
@@ -289,7 +364,15 @@ function toBooking(row: BookingRow): Booking {
 
 // --- Helpers -----------------------------------------------------------------
 
-// Convert a string status to a BookingStatus enum.
+// A booking loaded from the database always has an id.
+function savedId(booking: Booking): number {
+  if (booking.id === null) {
+    throw new Error("The booking has not been saved.");
+  }
+  return booking.id;
+}
+
+// Reads the status of one kind of email from a booking's outbox rows.
 function emailStatus(rows: { kind: string; status: string }[], kind: "CONFIRMATION" | "REMINDER"): EmailStatus {
   const row = rows.find((candidate) => candidate.kind === kind);
   if (row?.status === "PENDING" || row?.status === "SENT" || row?.status === "FAILED") {
@@ -298,6 +381,7 @@ function emailStatus(rows: { kind: string; status: string }[], kind: "CONFIRMATI
   throw new Error(`The ${kind.toLowerCase()} outbox row was not saved.`);
 }
 
+// Convert a string status to a BookingStatus enum.
 function bookingStatus(value: string): BookingStatus {
   if (value === "CONFIRMED" || value === "CANCELLED") {
     return value;
