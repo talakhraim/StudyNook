@@ -53,6 +53,19 @@ export type BookingView = {
   cancelledAt: string | null;
 };
 
+// The view of a tutor's roster built for the client.
+export type RosterView = {
+  session: SessionView;
+  attendees: {
+    bookingId: number;
+    student: { id: number; name: string; email: string };
+    note: string | null;
+    bookedAt: string;
+    confirmationEmail: EmailStatus;
+    reminderEmail: EmailStatus;
+  }[];
+};
+
 // The token a successful login returns which is what comes back from the login function.
 export type LoginResult = {
   accessToken: string;
@@ -220,6 +233,37 @@ export class StudyNookService {
     }
     const bookings = await this.sessions.listBookingsFor(caller.id);
     return { ok: true, value: bookings.map(toBookingView) };
+  }
+
+  /**
+   * Shows the calling tutor who is booked into one of their own sessions.
+   * A student returns FORBIDDEN. Another tutor's session returns
+   * SESSION_NOT_FOUND, the same as a missing one.
+   * GET /sessions/{sessionId}/roster - See who is booked into your session
+   */
+  async getRoster(caller: AccessCaller, sessionId: number): Promise<Outcome<RosterView>> {
+    if (caller.role !== "TUTOR") {
+      return { ok: false, code: "FORBIDDEN", message: "Only tutors can see a roster." };
+    }
+    const roster = await this.sessions.findRoster(sessionId);
+    // The per-user rule: a tutor only sees the roster of a session they own.
+    if (!roster || roster.session.tutorId !== caller.id) {
+      return { ok: false, code: "SESSION_NOT_FOUND", message: "Session not found." };
+    }
+    return {
+      ok: true,
+      value: {
+        session: toView(roster.session, roster.tutorName),
+        attendees: roster.attendees.map((attendee) => ({
+          bookingId: savedBookingId(attendee.booking),
+          student: attendee.student,
+          note: attendee.booking.note,
+          bookedAt: attendee.booking.createdAt.toISOString(),
+          confirmationEmail: attendee.confirmationEmail,
+          reminderEmail: attendee.reminderEmail,
+        })),
+      },
+    };
   }
 
   /**

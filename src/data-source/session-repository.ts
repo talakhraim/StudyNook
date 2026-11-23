@@ -11,6 +11,7 @@ import type {
   IdempotencyClaim,
   ScheduledSession,
   SessionRepository,
+  SessionRoster,
   StoredResponse,
   UnitOfWork,
 } from "../domain/repositories.js";
@@ -205,6 +206,51 @@ export class KnexSessionRepository implements SessionRepository {
       ])
       .select("bookings.*");
     return loadBookingDetails(this.database, rows.map(toBooking));
+  }
+
+  /**
+   * The session, its tutor's name, and its confirmed students, earliest booking first.
+   * The seat count and the attendee list come from the same bookings query, so they agree.
+   * GET /sessions/{sessionId}/roster - See who is booked into your session
+   */
+  async findRoster(sessionId: number): Promise<SessionRoster | null> {
+    const sessionRow = await this.database<SessionRow>("sessions").where({ id: sessionId }).first();
+    if (!sessionRow) {
+      return null;
+    }
+    const bookingRows = await this.database<BookingRow>("bookings")
+      .where({ session_id: sessionId })
+      .orderBy([
+        { column: "created_at", order: "asc" },
+        { column: "id", order: "asc" },
+      ]);
+    const bookings = bookingRows.map(toBooking);
+    const confirmed = bookings.filter((booking) => booking.currentStatus() === "CONFIRMED");
+    const studentRows = await this.database<StudentRow>("users")
+      .whereIn("id", confirmed.map((booking) => booking.studentId))
+      .select("id", "email", "name");
+    const students = new Map(studentRows.map((row) => [row.id, row]));
+    const emailRows = await this.database<EmailRow>("outbox")
+      .whereIn("booking_id", confirmed.map(savedId))
+      .select("booking_id", "kind", "status");
+    const tutor = await this.database<TutorRow>("users").where({ id: sessionRow.tutor_id }).first("id", "name");
+    return {
+      session: toSession(sessionRow, bookings),
+      tutorName: tutor?.name ?? "",
+      attendees: confirmed.map((booking) => {
+        const student = students.get(booking.studentId);
+        if (!student) {
+          throw new Error(`Student ${booking.studentId} does not exist.`);
+        }
+        const emails = emailRows.filter((email) => email.booking_id === savedId(booking));
+        return {
+          booking,
+          student: { id: student.id, name: student.name, email: student.email },
+          confirmationEmail: emailStatus(emails, "CONFIRMATION"),
+          reminderEmail: emailStatus(emails, "REMINDER"),
+        };
+      }),
+    };
   }
 }
 

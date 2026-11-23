@@ -26,6 +26,21 @@ export type BookingDetails = {
   reminderEmail: EmailStatus;
 };
 
+// One confirmed student on a tutor's roster, with the status of their two emails.
+export type RosterAttendee = {
+  booking: Booking;
+  student: { id: number; name: string; email: string };
+  confirmationEmail: EmailStatus;
+  reminderEmail: EmailStatus;
+};
+
+// A session with its tutor's name and its confirmed students.
+export type SessionRoster = {
+  session: Session;
+  tutorName: string;
+  attendees: RosterAttendee[];
+};
+
 // One Idempotency-Key attempt. The hash is of the operation, path, and body.
 export type IdempotencyClaim = {
   userId: number;
@@ -80,4 +95,6 @@ export interface SessionRepository {
   cancelBooking(bookingId: number, change: (booking: Booking, session: Session) => void): Promise<BookingDetails | null>;
   // Every booking the student has, cancelled ones included, soonest session first.
   listBookingsFor(studentId: number): Promise<BookingDetails[]>;
+  // The session and its confirmed students, earliest booking first. Null when the session does not exist.
+  findRoster(sessionId: number): Promise<SessionRoster | null>;
 }

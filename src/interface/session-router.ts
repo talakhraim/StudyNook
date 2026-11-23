@@ -1,5 +1,5 @@
 /*
-GET /sessions, POST /sessions and POST /sessions/{sessionId}/bookings.
+GET /sessions, POST /sessions, POST /sessions/{sessionId}/bookings and GET /sessions/{sessionId}/roster.
 Every route on this router requires a bearer token.
 Each handler reads the request, calls one service method, and writes the response.
 The caller (id and role) comes from the verified token in response.locals.caller.
@@ -10,7 +10,7 @@ import express, { type Request, type Response } from "express";
 import type { IdempotencyClaim } from "../domain/repositories.js";
 import type { StudyNookService } from "../service/studynook.js";
 import { requireCaller } from "./caller.js";
-import { sendError } from "./http.js";
+import { sendError, sendFailure } from "./http.js";
 import type { AccessCaller } from "../service/tokens.js";
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -22,6 +22,7 @@ export function createSessionRouter(studynook: StudyNookService, jwtSecret: stri
   router.get("/", (request, response) => listSessions(studynook, request, response)); // List sessions based on the query parameters.
   router.post("/", (request, response) => publishSession(studynook, request, response)); // Publish a session (tutors only).
   router.post("/:sessionId/bookings", (request, response) => bookSeat(studynook, request, response)); // Book a seat (students only).
+  router.get("/:sessionId/roster", (request, response) => getRoster(studynook, request, response)); // See who booked your session (tutors only).
   return router;
 }
 
@@ -137,10 +138,8 @@ function readNewSession(
 
 // Books one seat for the calling student.
 async function bookSeat(studynook: StudyNookService, request: Request, response: Response): Promise<void> {
-  const sessionId = Number(request.params.sessionId);
-  // Session ids are Postgres `integer` columns, so anything above 2147483647 cannot exist.
-  // Without this check, the database rejects the query and the caller gets a 500.
-  if (!Number.isInteger(sessionId) || sessionId < 1 || sessionId > 2147483647) {
+  const sessionId = readSessionId(request.params.sessionId);
+  if (sessionId === null) {
     sendError(response, 422, "VALIDATION_FAILED", "sessionId must be a whole number from 1 to 2147483647.");
     return;
   }
@@ -164,6 +163,32 @@ async function bookSeat(studynook: StudyNookService, request: Request, response:
   };
   const booked = await studynook.bookSeat(caller, sessionId, note, claim, correlationId(response));
   sendAttempt(response, booked, false);
+}
+
+// Shows the calling tutor who is booked into one of their sessions.
+async function getRoster(studynook: StudyNookService, request: Request, response: Response): Promise<void> {
+  const sessionId = readSessionId(request.params.sessionId);
+  if (sessionId === null) {
+    sendError(response, 422, "VALIDATION_FAILED", "sessionId must be a whole number from 1 to 2147483647.");
+    return;
+  }
+  const caller = response.locals.caller as AccessCaller;
+  const roster = await studynook.getRoster(caller, sessionId);
+  if (!roster.ok) {
+    sendFailure(response, roster);
+    return;
+  }
+  response.status(200).json(roster.value);
+}
+
+// Session ids are Postgres `integer` columns, so anything above 2147483647 cannot exist.
+// Without this check, the database rejects the query and the caller gets a 500.
+function readSessionId(value: unknown): number | null {
+  const sessionId = Number(value);
+  if (!Number.isInteger(sessionId) || sessionId < 1 || sessionId > 2147483647) {
+    return null;
+  }
+  return sessionId;
 }
 
 function readIdempotencyKey(request: Request): string | { error: string } {
