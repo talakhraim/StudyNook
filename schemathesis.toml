@@ -35,24 +35,17 @@ enabled = false
 
 # Only a student can book a seat, so booking is tested as student01.
 # scripts/conformance_hooks.py gives each schema-valid create and booking its own
-# Idempotency-Key, points bookings at the published session, and moves a session
-# that would already have ended into the future. Invalid data is left alone.
+# Idempotency-Key, points bookings and the roster at the published session, and
+# moves a session that would already have ended into the future. Invalid data is left alone.
 [[operations]]
 include-name = "POST /sessions/{sessionId}/bookings"
 headers = { Authorization = "Bearer ${STUDENT_TOKEN}" }
 
-# --- Not built yet -----------------------------------------------------------
-# These operations are in the contract but have no route yet.
-# Remove each block when its operation is built.
-
+# Cancelling and listing your own bookings are for students too.
 [[operations]]
 include-name = "DELETE /bookings/{bookingId}"
-enabled = false
+headers = { Authorization = "Bearer ${STUDENT_TOKEN}" }
 
 [[operations]]
 include-name = "GET /me/bookings"
-enabled = false
-
-[[operations]]
-include-name = "GET /sessions/{sessionId}/roster"
-enabled = false
+headers = { Authorization = "Bearer ${STUDENT_TOKEN}" }

@@ -16,13 +16,29 @@ export type ScheduledSession = {
   tutorName: string;
 };
 
-// The result of taking a seat: the saved booking and the session it is in.
-export type ReservedSeat = {
+// A saved booking, the session it is in, and the status of its two emails.
+// Booking, cancelling, and listing a student's bookings all return this.
+export type BookingDetails = {
   booking: Booking;
   session: Session;
   tutorName: string;
   confirmationEmail: EmailStatus;
   reminderEmail: EmailStatus;
+};
+
+// One confirmed student on a tutor's roster, with the status of their two emails.
+export type RosterAttendee = {
+  booking: Booking;
+  student: { id: number; name: string; email: string };
+  confirmationEmail: EmailStatus;
+  reminderEmail: EmailStatus;
+};
+
+// A session with its tutor's name and its confirmed students.
+export type SessionRoster = {
+  session: Session;
+  tutorName: string;
+  attendees: RosterAttendee[];
 };
 
 // One Idempotency-Key attempt. The hash is of the operation, path, and body.
@@ -48,7 +64,7 @@ export type UnitOfWork = {
     studentId: number,
     correlationId: string,
     book: (session: Session) => Booking,
-  ): Promise<ReservedSeat | null>;
+  ): Promise<BookingDetails | null>;
 };
 
 // --- Repositories ------------------------------------------------------------
@@ -71,4 +87,14 @@ export interface SessionRepository {
     claim: IdempotencyClaim,
     perform: (work: UnitOfWork) => Promise<{ status: number; body: unknown }>,
   ): Promise<StoredResponse | { reused: true }>;
+  /**
+   * Locks the booking row, runs `change` on it, and saves the result, in one
+   * transaction. Returns null when the booking does not exist. If `change`
+   * throws, nothing is saved.
+   */
+  cancelBooking(bookingId: number, change: (booking: Booking, session: Session) => void): Promise<BookingDetails | null>;
+  // Every booking the student has, cancelled ones included, soonest session first.
+  listBookingsFor(studentId: number): Promise<BookingDetails[]>;
+  // The session and its confirmed students, earliest booking first. Null when the session does not exist.
+  findRoster(sessionId: number): Promise<SessionRoster | null>;
 }

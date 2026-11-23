@@ -11,6 +11,7 @@ const failureStatus: Record<string, { status: number; code: string }> = {
   UNKNOWN_CALLER: { status: 401, code: "UNAUTHENTICATED" },
   FORBIDDEN: { status: 403, code: "FORBIDDEN" },
   SESSION_NOT_FOUND: { status: 404, code: "SESSION_NOT_FOUND" },
+  BOOKING_NOT_FOUND: { status: 404, code: "BOOKING_NOT_FOUND" },
   SESSION_FULL: { status: 409, code: "SESSION_FULL" },
   ALREADY_BOOKED: { status: 409, code: "ALREADY_BOOKED" },
   IDEMPOTENCY_KEY_REUSED: { status: 422, code: "IDEMPOTENCY_KEY_REUSED" },
