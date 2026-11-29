@@ -14,16 +14,17 @@ Any extra arguments are passed to Schemathesis, for example:
 
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { freeStart } from "./free-start.mjs";
 
 const api = process.env.API_URL ?? "http://localhost:8080";
 const contract = process.env.CONTRACT ?? "openapi.yaml";
 const password = process.env.DEMO_PASSWORD ?? "studynook";
 
 // One real, not-yet-started session. Random session ids are missing, and the
-// resulting mix of 404 and 422 makes Schemathesis fail the run.
-async function publishFutureSession(token) {
-  const startsAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
-  startsAt.setUTCMinutes(0, 0, 0);
+// resulting mix of 404 and 422 makes Schemathesis fail the run. It starts at an
+// hour student01 is free, so booking it is never a TIME_CONFLICT.
+async function publishFutureSession(token, studentToken) {
+  const startsAt = await freeStart(api, [studentToken]);
   const endsAt = new Date(startsAt.getTime() + 60 * 60 * 1000);
   const response = await fetch(`${api}/sessions`, {
     method: "POST",
@@ -60,7 +61,7 @@ async function login(email) {
 
 const tutorToken = await login("tutor@studynook.test");
 const studentToken = await login("student01@studynook.test");
-const sessionId = await publishFutureSession(tutorToken);
+const sessionId = await publishFutureSession(tutorToken, studentToken);
 
 const result = spawnSync(
   "schemathesis",

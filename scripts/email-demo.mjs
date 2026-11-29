@@ -10,6 +10,7 @@ next confirmation becomes FAILED. That booking stays CONFIRMED.
 
 import { randomUUID } from "node:crypto";
 import pg from "pg";
+import { freeStart } from "./free-start.mjs";
 
 const api = process.env.API_URL ?? "http://localhost:8080";
 const postbox = process.env.POSTBOX_URL ?? "http://localhost:9000";
@@ -27,7 +28,7 @@ try {
   const tutor = await login("tutor@studynook.test");
   const student1 = await login("student01@studynook.test");
   const student2 = await login("student02@studynook.test");
-  const sessionId = await publish(tutor);
+  const sessionId = await publish(tutor, await freeStart(api, [student1, student2]));
 
   const first = await book(sessionId, student1, "sent-email");
   const sent = await waitFor(first.bookingId, "CONFIRMATION", "SENT");
@@ -69,9 +70,7 @@ async function login(email) {
   return answer.body.accessToken;
 }
 
-async function publish(token) {
-  const startsAt = new Date(Date.now() + (30 + Math.floor(Math.random() * 600)) * 24 * 3600 * 1000);
-  startsAt.setUTCMinutes(0, 0, 0);
+async function publish(token, startsAt) {
   const published = await post(
     "/sessions",
     {
