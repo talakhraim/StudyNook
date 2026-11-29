@@ -55,9 +55,15 @@ export function createApp(studynook: StudyNookService, options: AppOptions): exp
   app.use("/health", createHealthRouter(options.databaseAcceptsTraffic)); // Mount the health checks.
 
   // Swagger UI reads openapi.yaml and lets a browser send the operations.
-  const specPath = join(dirname(fileURLToPath(import.meta.url)), "../../openapi.yaml");
-  const spec = parse(readFileSync(specPath, "utf8")) as Record<string, unknown>;
+  const projectRoot = join(dirname(fileURLToPath(import.meta.url)), "../..");
+  const spec = parse(readFileSync(join(projectRoot, "openapi.yaml"), "utf8")) as Record<string, unknown>;
   app.use("/docs", swaggerUi.serve, swaggerUi.setup(spec, { customSiteTitle: "StudyNook" }));
+
+  // The test front end (issue #16): one React page at /ui that calls the API like any client.
+  // React's browser files come from node_modules, so the page needs no build step and no internet.
+  app.use("/ui/vendor", express.static(join(projectRoot, "node_modules/react/umd")));
+  app.use("/ui/vendor", express.static(join(projectRoot, "node_modules/react-dom/umd")));
+  app.use("/ui", express.static(join(projectRoot, "ui")));
 
   // A path the contract has, called with a method it doesn't list (e.g. PUT /sessions),
   // answers 405 with an Allow header. The paths and methods are read from openapi.yaml.

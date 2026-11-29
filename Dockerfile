@@ -7,6 +7,7 @@ RUN npm ci
 COPY tsconfig.json ./
 COPY openapi.yaml ./
 COPY src ./src
+COPY ui ./ui
 RUN npm run build
 
 ENV NODE_ENV=production
