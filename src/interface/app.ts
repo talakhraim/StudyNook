@@ -59,6 +59,19 @@ export function createApp(studynook: StudyNookService, options: AppOptions): exp
   const spec = parse(readFileSync(specPath, "utf8")) as Record<string, unknown>;
   app.use("/docs", swaggerUi.serve, swaggerUi.setup(spec, { customSiteTitle: "StudyNook" }));
 
+  // A path the contract has, called with a method it doesn't list (e.g. PUT /sessions),
+  // answers 405 with an Allow header. The paths and methods are read from openapi.yaml.
+  const contractPaths = readContractPaths(spec);
+  app.use((request: Request, response: Response, next: NextFunction) => {
+    const allowed = contractPaths.find((path) => path.pattern.test(request.path))?.methods;
+    if (!allowed) {
+      next();
+      return;
+    }
+    response.setHeader("Allow", allowed.join(", "));
+    sendError(response, 405, "METHOD_NOT_ALLOWED", `This path only accepts ${allowed.join(", ")}.`);
+  });
+
   // Any path that no router handled gets the JSON error shape, not Express's HTML page.
   app.use((_request: Request, response: Response) => {
     sendError(response, 404, "NOT_FOUND", "No such operation.");
@@ -85,6 +98,19 @@ export function createApp(studynook: StudyNookService, options: AppOptions): exp
   });
 
   return app;
+}
+
+// Each path in the contract as a pattern ({sessionId} matches one path segment),
+// with the methods the contract lists for it.
+function readContractPaths(spec: Record<string, unknown>): { pattern: RegExp; methods: string[] }[] {
+  const httpMethods = ["get", "put", "post", "delete", "options", "head", "patch", "trace"];
+  const paths = (spec.paths ?? {}) as Record<string, Record<string, unknown>>;
+  return Object.entries(paths).map(([path, operations]) => ({
+    pattern: new RegExp(`^${path.replace(/\{[^}]+\}/g, "[^/]+")}$`),
+    methods: Object.keys(operations)
+      .filter((key) => httpMethods.includes(key))
+      .map((method) => method.toUpperCase()),
+  }));
 }
 
 // The message for a request Express could not read, or null for any other error.

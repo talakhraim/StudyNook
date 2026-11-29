@@ -46,6 +46,8 @@ info:
     | 403 | `FORBIDDEN` | Valid token, wrong role for this operation | No |
     | 404 | `SESSION_NOT_FOUND` | No such session, or not yours to see | No |
     | 404 | `BOOKING_NOT_FOUND` | No such booking, or not yours | No |
+    | 404 | `NOT_FOUND` | No such path | No |
+    | 405 | `METHOD_NOT_ALLOWED` | The path exists, but not with this method (see the `Allow` header) | No |
     | 409 | `SESSION_FULL` | No seats left | No |
     | 409 | `ALREADY_BOOKED` | You already hold a seat in this session | No |
     | 409 | `TIME_CONFLICT` | You hold a booking that overlaps this session | No |
