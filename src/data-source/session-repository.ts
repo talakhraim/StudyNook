@@ -299,7 +299,12 @@ async function reserveSeat(
   if (!sessionRow) {
     return null;
   }
-  const student = await trx<StudentRow>("users").where({ id: studentId }).forUpdate().first("id", "email", "name");
+  // FOR NO KEY UPDATE, not FOR UPDATE: the idempotency key inserted earlier in this
+  // transaction already holds a foreign-key lock on this row, and so does a second
+  // booking by the same student. FOR UPDATE waits on those locks, so two bookings
+  // would wait on each other (a deadlock). This lock ignores them, but two bookings
+  // by one student still take turns here.
+  const student = await trx<StudentRow>("users").where({ id: studentId }).forNoKeyUpdate().first("id", "email", "name");
   if (!student) {
     throw new Error("The student account does not exist.");
   }
