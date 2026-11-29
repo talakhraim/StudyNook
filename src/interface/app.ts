@@ -64,11 +64,14 @@ export function createApp(studynook: StudyNookService, options: AppOptions): exp
     sendError(response, 404, "NOT_FOUND", "No such operation.");
   });
 
-  // Last stop for errors. A bad JSON body is the caller's fault (422).
-  // If anything else, such as the database being down, is logged here and answered with a plain 500:
+  // Last stop for errors. Express's body parser and router mark a request they
+  // can't read (bad JSON, too large, unknown encoding, a broken % in the URL) with
+  // a 4xx status. That is the caller's fault (422).
+  // Anything else, such as the database being down, is logged here and answered with a plain 500:
   app.use((error: unknown, _request: Request, response: Response, _next: NextFunction) => {
-    if (error instanceof SyntaxError) {
-      sendError(response, 422, "VALIDATION_FAILED", "Request body must be JSON.");
+    const unreadable = unreadableRequest(error);
+    if (unreadable !== null) {
+      sendError(response, 422, "VALIDATION_FAILED", unreadable);
       return;
     }
     console.error(
@@ -84,17 +87,46 @@ export function createApp(studynook: StudyNookService, options: AppOptions): exp
   return app;
 }
 
+// The message for a request Express could not read, or null for any other error.
+function unreadableRequest(error: unknown): string | null {
+  const { status, type } = (error ?? {}) as { status?: unknown; type?: unknown };
+  if (typeof status !== "number" || status < 400 || status > 499) {
+    return null;
+  }
+  if (type === "entity.too.large") {
+    return "Request body must be 16kb or less.";
+  }
+  if (type === "entity.parse.failed") {
+    return "Request body must be JSON.";
+  }
+  if (type === "encoding.unsupported" || type === "charset.unsupported") {
+    return "Request body encoding is not supported.";
+  }
+  return "The request could not be read.";
+}
+
 // True if any key or text value in the parsed body holds the actual NULL character.
 // The six typed characters "\u0000" are ordinary text and pass.
-function containsNullCharacter(value: unknown): boolean {
-  if (typeof value === "string") {
-    return value.includes("\u0000");
-  }
-  if (Array.isArray(value)) {
-    return value.some(containsNullCharacter);
-  }
-  if (value !== null && typeof value === "object") {
-    return Object.entries(value).some(([key, inner]) => key.includes("\u0000") || containsNullCharacter(inner));
+// It walks the body with a list instead of calling itself, so a deeply nested
+// body can't run out of stack.
+function containsNullCharacter(body: unknown): boolean {
+  const pending: unknown[] = [body];
+  while (pending.length > 0) {
+    const value = pending.pop();
+    if (typeof value === "string") {
+      if (value.includes("\u0000")) {
+        return true;
+      }
+    } else if (Array.isArray(value)) {
+      pending.push(...value);
+    } else if (value !== null && typeof value === "object") {
+      for (const [key, inner] of Object.entries(value)) {
+        if (key.includes("\u0000")) {
+          return true;
+        }
+        pending.push(inner);
+      }
+    }
   }
   return false;
 }
