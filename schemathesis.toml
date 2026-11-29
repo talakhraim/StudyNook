@@ -27,12 +27,6 @@ fail-on = ["validation_mismatch"]
 [generation]
 allow-x00 = false
 
-# --- Waiting on #15 ---------------------------------------------------------
-# A method the contract doesn't list (e.g. TRACE /sessions) answers 404, not 405.
-# Turn this back on when #15 is done.
-[checks.unsupported_method]
-enabled = false
-
 # Only a student can book a seat, so booking is tested as student01.
 # scripts/conformance_hooks.py gives each schema-valid create and booking its own
 # Idempotency-Key, points bookings and the roster at the published session, and

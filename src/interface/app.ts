@@ -59,16 +59,32 @@ export function createApp(studynook: StudyNookService, options: AppOptions): exp
   const spec = parse(readFileSync(specPath, "utf8")) as Record<string, unknown>;
   app.use("/docs", swaggerUi.serve, swaggerUi.setup(spec, { customSiteTitle: "StudyNook" }));
 
+  // A path the contract has, called with a method it doesn't list (e.g. PUT /sessions),
+  // answers 405 with an Allow header. The paths and methods are read from openapi.yaml.
+  const contractPaths = readContractPaths(spec);
+  app.use((request: Request, response: Response, next: NextFunction) => {
+    const allowed = contractPaths.find((path) => path.pattern.test(request.path))?.methods;
+    if (!allowed) {
+      next();
+      return;
+    }
+    response.setHeader("Allow", allowed.join(", "));
+    sendError(response, 405, "METHOD_NOT_ALLOWED", `This path only accepts ${allowed.join(", ")}.`);
+  });
+
   // Any path that no router handled gets the JSON error shape, not Express's HTML page.
   app.use((_request: Request, response: Response) => {
     sendError(response, 404, "NOT_FOUND", "No such operation.");
   });
 
-  // Last stop for errors. A bad JSON body is the caller's fault (422).
-  // If anything else, such as the database being down, is logged here and answered with a plain 500:
+  // Last stop for errors. Express's body parser and router mark a request they
+  // can't read (bad JSON, too large, unknown encoding, a broken % in the URL) with
+  // a 4xx status. That is the caller's fault (422).
+  // Anything else, such as the database being down, is logged here and answered with a plain 500:
   app.use((error: unknown, _request: Request, response: Response, _next: NextFunction) => {
-    if (error instanceof SyntaxError) {
-      sendError(response, 422, "VALIDATION_FAILED", "Request body must be JSON.");
+    const unreadable = unreadableRequest(error);
+    if (unreadable !== null) {
+      sendError(response, 422, "VALIDATION_FAILED", unreadable);
       return;
     }
     console.error(
@@ -84,17 +100,59 @@ export function createApp(studynook: StudyNookService, options: AppOptions): exp
   return app;
 }
 
+// Each path in the contract as a pattern ({sessionId} matches one path segment),
+// with the methods the contract lists for it.
+function readContractPaths(spec: Record<string, unknown>): { pattern: RegExp; methods: string[] }[] {
+  const httpMethods = ["get", "put", "post", "delete", "options", "head", "patch", "trace"];
+  const paths = (spec.paths ?? {}) as Record<string, Record<string, unknown>>;
+  return Object.entries(paths).map(([path, operations]) => ({
+    pattern: new RegExp(`^${path.replace(/\{[^}]+\}/g, "[^/]+")}$`),
+    methods: Object.keys(operations)
+      .filter((key) => httpMethods.includes(key))
+      .map((method) => method.toUpperCase()),
+  }));
+}
+
+// The message for a request Express could not read, or null for any other error.
+function unreadableRequest(error: unknown): string | null {
+  const { status, type } = (error ?? {}) as { status?: unknown; type?: unknown };
+  if (typeof status !== "number" || status < 400 || status > 499) {
+    return null;
+  }
+  if (type === "entity.too.large") {
+    return "Request body must be 16kb or less.";
+  }
+  if (type === "entity.parse.failed") {
+    return "Request body must be JSON.";
+  }
+  if (type === "encoding.unsupported" || type === "charset.unsupported") {
+    return "Request body encoding is not supported.";
+  }
+  return "The request could not be read.";
+}
+
 // True if any key or text value in the parsed body holds the actual NULL character.
 // The six typed characters "\u0000" are ordinary text and pass.
-function containsNullCharacter(value: unknown): boolean {
-  if (typeof value === "string") {
-    return value.includes("\u0000");
-  }
-  if (Array.isArray(value)) {
-    return value.some(containsNullCharacter);
-  }
-  if (value !== null && typeof value === "object") {
-    return Object.entries(value).some(([key, inner]) => key.includes("\u0000") || containsNullCharacter(inner));
+// It walks the body with a list instead of calling itself, so a deeply nested
+// body can't run out of stack.
+function containsNullCharacter(body: unknown): boolean {
+  const pending: unknown[] = [body];
+  while (pending.length > 0) {
+    const value = pending.pop();
+    if (typeof value === "string") {
+      if (value.includes("\u0000")) {
+        return true;
+      }
+    } else if (Array.isArray(value)) {
+      pending.push(...value);
+    } else if (value !== null && typeof value === "object") {
+      for (const [key, inner] of Object.entries(value)) {
+        if (key.includes("\u0000")) {
+          return true;
+        }
+        pending.push(inner);
+      }
+    }
   }
   return false;
 }
