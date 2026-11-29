@@ -15,6 +15,7 @@ so more than 8 would get 201 and seatsRemaining would go negative.
 */
 
 import { randomUUID } from "node:crypto";
+import { freeStart } from "./free-start.mjs";
 
 const api = process.env.API_URL ?? "http://localhost:8080";
 const password = process.env.DEMO_PASSWORD ?? "studynook";
@@ -43,9 +44,8 @@ async function login(email) {
 }
 
 async function round(number, tutorToken, studentTokens) {
-  // A random future hour, so rounds and earlier runs never collide.
-  const startsAt = new Date(Date.now() + (30 + Math.floor(Math.random() * 600)) * 24 * 3600 * 1000);
-  startsAt.setUTCMinutes(0, 0, 0);
+  // An hour none of the 30 students is booked at, so every refusal is about seats.
+  const startsAt = await freeStart(api, studentTokens);
   const published = await post(
     "/sessions",
     {

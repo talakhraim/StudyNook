@@ -10,6 +10,7 @@ body, and checks that a key older than 24 hours is dropped while a newer one sta
 
 import { randomUUID } from "node:crypto";
 import pg from "pg";
+import { freeStart } from "./free-start.mjs";
 
 const api = process.env.API_URL ?? "http://localhost:8080";
 const password = process.env.DEMO_PASSWORD ?? "studynook";
@@ -54,7 +55,7 @@ try {
     "the same key with a different body is rejected",
   );
 
-  const published = await post("/sessions", sessionBody("booking target"), tutor);
+  const published = await post("/sessions", sessionBody("booking target", await freeStart(api, [student])), tutor);
   const bookingKey = randomUUID();
   const [booked, bookedAgain] = await Promise.all([
     post(`/sessions/${published.body.id}/bookings`, {}, student, bookingKey),
@@ -85,9 +86,8 @@ try {
   await db.end();
 }
 
-function sessionBody(topic) {
-  const startsAt = new Date(Date.now() + (40 + Math.floor(Math.random() * 500)) * 24 * 3600 * 1000);
-  startsAt.setUTCMinutes(0, 0, 0);
+// Only the booked session needs a free hour. The others are never booked.
+function sessionBody(topic, startsAt = randomFutureHour()) {
   return {
     course: "COMP352",
     topic,
@@ -95,6 +95,12 @@ function sessionBody(topic) {
     endsAt: new Date(startsAt.getTime() + 3600 * 1000).toISOString(),
     capacity: 6,
   };
+}
+
+function randomFutureHour() {
+  const startsAt = new Date(Date.now() + (40 + Math.floor(Math.random() * 500)) * 24 * 3600 * 1000);
+  startsAt.setUTCMinutes(0, 0, 0);
+  return startsAt;
 }
 
 async function post(path, body, token, key = randomUUID()) {

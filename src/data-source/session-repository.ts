@@ -287,25 +287,42 @@ async function insertSession(trx: Knex.Transaction, session: Session): Promise<S
   return toSession(row, []);
 }
 
-// Locks the session, then the student, then inserts the booking and its two outbox rows.
+/**
+ * Locks the session, then the student, then inserts the booking and its two outbox rows.
+ * The student lock makes a student's bookings take turns, so two at once into
+ * overlapping sessions can't both see the other as missing.
+ */
 async function reserveSeat(
   trx: Knex.Transaction,
   sessionId: number,
   studentId: number,
   correlationId: string,
-  book: (session: Session) => Booking,
+  book: (session: Session, heldSessions: { startsAt: Date; endsAt: Date }[]) => Booking,
 ): Promise<BookingDetails | null> {
   const sessionRow = await trx<SessionRow>("sessions").where({ id: sessionId }).forUpdate().first();
   if (!sessionRow) {
     return null;
   }
-  const student = await trx<StudentRow>("users").where({ id: studentId }).forUpdate().first("id", "email", "name");
+  // FOR NO KEY UPDATE, not FOR UPDATE: the idempotency key inserted earlier in this
+  // transaction already holds a foreign-key lock on this row, and so does a second
+  // booking by the same student. FOR UPDATE waits on those locks, so two bookings
+  // would wait on each other (a deadlock). This lock ignores them, but two bookings
+  // by one student still take turns here.
+  const student = await trx<StudentRow>("users").where({ id: studentId }).forNoKeyUpdate().first("id", "email", "name");
   if (!student) {
     throw new Error("The student account does not exist.");
   }
+  // Read after the student lock, so a booking this student made a moment ago is already committed.
+  const heldRows = await trx<SessionRow>("sessions")
+    .join("bookings", "bookings.session_id", "sessions.id")
+    .where("bookings.student_id", studentId)
+    .andWhere("bookings.status", "CONFIRMED")
+    .andWhereNot("sessions.id", sessionId)
+    .select("sessions.starts_at", "sessions.ends_at");
+  const heldSessions = heldRows.map((row) => ({ startsAt: asDate(row.starts_at), endsAt: asDate(row.ends_at) }));
   const bookingRows = await trx<BookingRow>("bookings").where({ session_id: sessionId });
   const session = toSession(sessionRow, bookingRows.map(toBooking));
-  const booking = book(session);
+  const booking = book(session, heldSessions);
   const [saved] = await trx("bookings")
     .insert({
       session_id: booking.sessionId,

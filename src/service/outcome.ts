@@ -14,6 +14,7 @@ const failureStatus: Record<string, { status: number; code: string }> = {
   BOOKING_NOT_FOUND: { status: 404, code: "BOOKING_NOT_FOUND" },
   SESSION_FULL: { status: 409, code: "SESSION_FULL" },
   ALREADY_BOOKED: { status: 409, code: "ALREADY_BOOKED" },
+  TIME_CONFLICT: { status: 409, code: "TIME_CONFLICT" },
   IDEMPOTENCY_KEY_REUSED: { status: 422, code: "IDEMPOTENCY_KEY_REUSED" },
 };
 

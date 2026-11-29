@@ -142,7 +142,11 @@ One transaction:
    - On a duplicate: roll back, read the stored row, and replay it. If its
      `request_hash` differs, return `422 IDEMPOTENCY_KEY_REUSED` instead.
 2. `SELECT ... FOR UPDATE` the `sessions` row. Missing → `404 SESSION_NOT_FOUND`.
-3. `SELECT ... FOR UPDATE` the student's `users` row.
+3. `SELECT ... FOR NO KEY UPDATE` the student's `users` row. Two bookings by
+   the same student take turns here, so the overlap check in step 6 sees the
+   other one. It is not `FOR UPDATE`: the key row from step 1 holds a
+   foreign-key lock on this user row, and `FOR UPDATE` would wait on another
+   booking's foreign-key lock while that booking waits on ours (a deadlock).
 4. Session already started (`starts_at <= now()`) → `422 VALIDATION_FAILED`.
 5. Student already has a `CONFIRMED` booking here → `409 ALREADY_BOOKED`.
 6. Student has a `CONFIRMED` booking whose session overlaps
