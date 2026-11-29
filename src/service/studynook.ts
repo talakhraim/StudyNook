@@ -158,7 +158,8 @@ export class StudyNookService {
    * Books one seat for the calling student. The student's id and role come from
    * the verified token. A tutor returns FORBIDDEN. A missing session returns
    * SESSION_NOT_FOUND. The domain refuses a started session, a second seat for
-   * the same student (ALREADY_BOOKED), and a full session (SESSION_FULL).
+   * the same student (ALREADY_BOOKED), a session that overlaps one the student
+   * already holds (TIME_CONFLICT), and a full session (SESSION_FULL).
    * The locking happens in the repository's reserveSeat transaction.
    * POST / sessions/{sessionId}/bookings - Reserve a seat
    */
@@ -175,8 +176,8 @@ export class StudyNookService {
         if (caller.role !== "STUDENT") {
           return errorDocument("FORBIDDEN", "Only students can book a seat.", correlationId);
         }
-        const reserved = await work.reserveSeat(sessionId, caller.id, correlationId, (session) =>
-          session.book(caller.id, note, now),
+        const reserved = await work.reserveSeat(sessionId, caller.id, correlationId, (session, heldSessions) =>
+          session.book(caller.id, note, now, heldSessions),
         );
         if (!reserved) {
           return errorDocument("SESSION_NOT_FOUND", "Session not found.", correlationId);

@@ -130,9 +130,16 @@ export class Session {
   /**
    * Takes a seat for a student. Refuses a session that already started
    * (SESSION_ALREADY_STARTED), a second confirmed seat (ALREADY_BOOKED),
-   * and a full session (SESSION_FULL).
+   * a session that overlaps one the student already holds (TIME_CONFLICT),
+   * and a full session (SESSION_FULL). `heldSessions` are the times of the
+   * student's confirmed bookings in other sessions.
    */
-  book(studentId: number, note: string | null, at: Date): Booking {
+  book(
+    studentId: number,
+    note: string | null,
+    at: Date,
+    heldSessions: { startsAt: Date; endsAt: Date }[],
+  ): Booking {
     // Ensure the time is a valid date and is before the session starts.
     if (!isDate(at) || at >= this.startsAt) {
       throw new DomainError("SESSION_ALREADY_STARTED", "This session has already started.");
@@ -143,6 +150,10 @@ export class Session {
     );
     if (alreadyConfirmed) {
       throw new DomainError("ALREADY_BOOKED", "This student already has a seat in this session.");
+    }
+    // Ensure the student is not booked into another session at the same time.
+    if (heldSessions.some((held) => overlaps(held, this))) {
+      throw new DomainError("TIME_CONFLICT", "You already have a booking that overlaps this session.");
     }
     // Ensure the session is not full.
     if (this.seatsRemaining() <= 0) {

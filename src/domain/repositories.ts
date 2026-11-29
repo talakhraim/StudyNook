@@ -63,7 +63,7 @@ export type UnitOfWork = {
     sessionId: number,
     studentId: number,
     correlationId: string,
-    book: (session: Session) => Booking,
+    book: (session: Session, heldSessions: { startsAt: Date; endsAt: Date }[]) => Booking,
   ): Promise<BookingDetails | null>;
 };
 
