@@ -64,7 +64,11 @@ function toIso(value) {
 }
 
 function email(status) {
-  return h("span", { className: status }, status);
+  return h("span", { className: `stamp ${status}` }, status);
+}
+
+function fieldLabel(name, control, className) {
+  return h("label", className ? { className } : null, h("span", { className: "field-name" }, name), control);
 }
 
 // --- Page --------------------------------------------------------------------
@@ -113,16 +117,33 @@ function App() {
 
   return h(
     "div",
-    null,
-    h("h1", null, "StudyNook test page"),
-    h("p", { className: "muted" }, "Calls the StudyNook API at this address. The contract is at ", h("a", { href: "/docs" }, "/docs"), "."),
+    { className: "page" },
+    h(
+      "header",
+      { className: "mast" },
+      h("p", { className: "kicker" }, "Nook Inc.  ·  Tutoring desk"),
+      h("h1", null, "StudyNook"),
+      h(
+        "p",
+        { className: "lede" },
+        "Seats for university tutoring sessions. The service is the API; this desk only calls it. Contract: ",
+        h("a", { href: "/docs" }, "openapi"),
+        ".",
+      ),
+    ),
     !user
       ? h(Login, { onLogin: login })
       : h(
-          "p",
-          null,
-          `Logged in as ${user.email} (${user.role}, user ${user.id}) `,
-          h("button", { onClick: logout }, "Log out"),
+          "div",
+          { className: "who" },
+          h(
+            "p",
+            null,
+            h("strong", null, user.email),
+            h("span", { className: "who-role" }, user.role),
+            h("span", { className: "meta" }, `  ·  user ${user.id}`),
+          ),
+          h("button", { className: "quiet", onClick: logout }, "Log out"),
         ),
     user?.role === "TUTOR" && h(PublishSession, { ...shared, onPublished: (id) => setRosterId(String(id)) }),
     user && h(Sessions, { ...shared, onRoster: (id) => setRosterId(String(id)) }),
@@ -139,24 +160,34 @@ function Login({ onLogin }) {
   const [password, setPassword] = useState("studynook");
   return h(
     "section",
-    null,
-    h("h2", null, "Log in"),
+    { className: "login-layout" },
+    h("div", { className: "panel-head" }, h("h2", { className: "section-label" }, "Sign the desk book")),
     h(
-      "p",
-      { className: "muted" },
-      "Demo accounts: tutor@studynook.test, student01@studynook.test to student30@studynook.test. Password: studynook.",
+      "div",
+      { className: "login-copy" },
+      h(
+        "p",
+        { className: "desk-note" },
+        "Tutors publish a session. Students take a seat. The same password opens every demo account: studynook.",
+      ),
+      h(
+        "p",
+        { className: "desk-note" },
+        "Tutor: tutor@studynook.test. Students: student01@studynook.test through student30@studynook.test.",
+      ),
     ),
     h(
       "form",
       {
+        className: "stack",
         onSubmit: (event) => {
           event.preventDefault();
           onLogin(email, password);
         },
       },
-      h("input", { value: email, onChange: (event) => setEmail(event.target.value), size: 30, "aria-label": "Email" }),
-      h("input", { type: "password", value: password, onChange: (event) => setPassword(event.target.value), "aria-label": "Password" }),
-      h("button", null, "Log in"),
+      fieldLabel("Email", h("input", { value: email, onChange: (event) => setEmail(event.target.value), autoComplete: "username" })),
+      fieldLabel("Password", h("input", { type: "password", value: password, onChange: (event) => setPassword(event.target.value), autoComplete: "current-password" })),
+      h("button", { type: "submit" }, "Log in"),
     ),
   );
 }
@@ -188,48 +219,57 @@ function Sessions({ api, user, changes, changed, onRoster }) {
 
   return h(
     "section",
-    null,
-    h("h2", null, "Upcoming sessions"),
+    { className: "panel" },
+    h("div", { className: "panel-head" }, h("h2", { className: "section-label" }, "Upcoming sessions")),
     h(
       "form",
       {
+        className: "search",
         onSubmit: (event) => {
           event.preventDefault();
           load();
         },
       },
-      h("label", null, "Course ", h("input", { value: course, onChange: (event) => setCourse(event.target.value), placeholder: "COMP248", size: 10 })),
-      h("label", null, h("input", { type: "checkbox", checked: openOnly, onChange: (event) => setOpenOnly(event.target.checked) }), " Seats left only"),
-      h("button", null, "Search"),
+      fieldLabel("Course", h("input", { value: course, onChange: (event) => setCourse(event.target.value), placeholder: "COMP248" }), "course"),
+      h("label", { className: "check" }, h("input", { type: "checkbox", checked: openOnly, onChange: (event) => setOpenOnly(event.target.checked) }), "Seats left only"),
+      h("button", { type: "submit" }, "Search"),
     ),
     user.role === "STUDENT" &&
-      h("p", null, h("label", null, "Note for the tutor (optional) ", h("input", { value: note, onChange: (event) => setNote(event.target.value), size: 40 }))),
+      h(
+        "form",
+        { className: "note", onSubmit: (event) => event.preventDefault() },
+        fieldLabel("Note for the tutor, optional", h("input", { value: note, onChange: (event) => setNote(event.target.value), size: 40 })),
+      ),
     items.length === 0
-      ? h("p", { className: "muted" }, "No upcoming sessions.")
+      ? h("p", { className: "empty" }, "No upcoming sessions.")
       : h(
-          "table",
-          null,
-          h("thead", null, h("tr", null, ["#", "Course", "Topic", "Tutor", "Starts", "Ends", "Seats left", "Link", ""].map((title) => h("th", { key: title }, title)))),
+          "div",
+          { className: "table-wrap" },
           h(
-            "tbody",
+            "table",
             null,
-            items.map((session) =>
-              h(
-                "tr",
-                { key: session.id },
-                h("td", null, session.id),
-                h("td", null, session.course),
-                h("td", null, session.topic),
-                h("td", null, session.tutor.name),
-                h("td", null, when(session.startsAt)),
-                h("td", null, when(session.endsAt)),
-                h("td", null, `${session.seatsRemaining} / ${session.capacity}`),
-                h("td", null, session.meetingUrl ? h("a", { href: session.meetingUrl, target: "_blank", rel: "noreferrer" }, "Join") : ""),
+            h("thead", null, h("tr", null, ["#", "Course", "Topic", "Tutor", "Starts", "Ends", "Seats left", "Link", ""].map((title) => h("th", { key: title || "action" }, title)))),
+            h(
+              "tbody",
+              null,
+              items.map((session) =>
                 h(
-                  "td",
-                  null,
-                  user.role === "STUDENT" && h("button", { onClick: () => book(session.id) }, "Book"),
-                  user.role === "TUTOR" && session.tutor.id === user.id && h("button", { onClick: () => onRoster(session.id) }, "Roster"),
+                  "tr",
+                  { key: session.id },
+                  h("td", null, session.id),
+                  h("td", null, session.course),
+                  h("td", null, session.topic),
+                  h("td", null, session.tutor.name),
+                  h("td", null, when(session.startsAt)),
+                  h("td", null, when(session.endsAt)),
+                  h("td", null, `${session.seatsRemaining} / ${session.capacity}`),
+                  h("td", null, session.meetingUrl ? h("a", { href: session.meetingUrl, target: "_blank", rel: "noreferrer" }, "Join") : ""),
+                  h(
+                    "td",
+                    null,
+                    user.role === "STUDENT" && h("button", { className: "quiet", onClick: () => book(session.id) }, "Book"),
+                    user.role === "TUTOR" && session.tutor.id === user.id && h("button", { className: "quiet", onClick: () => onRoster(session.id) }, "Roster"),
+                  ),
                 ),
               ),
             ),
@@ -260,12 +300,20 @@ function MyBookings({ api, changes, changed }) {
 
   return h(
     "section",
-    null,
-    h("h2", null, "My bookings ", h("button", { onClick: load }, "Refresh")),
-    h("p", { className: "muted" }, "Emails are sent by the worker after booking. Refresh to see their status change."),
+    { className: "panel" },
+    h(
+      "div",
+      { className: "panel-head" },
+      h("h2", { className: "section-label" }, "My bookings"),
+      h("button", { className: "linkish", onClick: load }, "Refresh"),
+    ),
+    h("p", { className: "hint" }, "The worker sends email after the booking. Refresh to see the status change."),
     items.length === 0
-      ? h("p", { className: "muted" }, "No bookings yet.")
+      ? h("p", { className: "empty" }, "No bookings yet.")
       : h(
+          "div",
+          { className: "table-wrap" },
+          h(
           "table",
           null,
           h("thead", null, h("tr", null, ["#", "Session", "Starts", "Status", "Confirmation email", "Reminder email", ""].map((title) => h("th", { key: title }, title)))),
@@ -279,25 +327,27 @@ function MyBookings({ api, changes, changed }) {
                 h("td", null, booking.id),
                 h("td", null, `#${booking.session.id} ${booking.session.course}: ${booking.session.topic}`),
                 h("td", null, when(booking.session.startsAt)),
-                h("td", null, h("span", { className: booking.status }, booking.status)),
+                h("td", null, h("span", { className: `stamp ${booking.status}` }, booking.status)),
                 h("td", null, email(booking.confirmationEmail)),
                 h("td", null, email(booking.reminderEmail)),
-                h("td", null, booking.status === "CONFIRMED" && h("button", { onClick: () => cancel(booking.id) }, "Cancel")),
+                h("td", null, booking.status === "CONFIRMED" && h("button", { className: "quiet", onClick: () => cancel(booking.id) }, "Cancel")),
               ),
             ),
+          ),
           ),
         ),
     h(
       "form",
       {
+        className: "cancel",
         onSubmit: (event) => {
           event.preventDefault();
           cancel(bookingId);
         },
       },
-      h("label", null, "Cancel a booking by id ", h("input", { value: bookingId, onChange: (event) => setBookingId(event.target.value), size: 8 })),
-      h("button", null, "Cancel"),
-      h("span", { className: "muted" }, " Someone else's booking answers 404, the same as one that doesn't exist."),
+      fieldLabel("Cancel a booking by id", h("input", { value: bookingId, onChange: (event) => setBookingId(event.target.value), size: 8 })),
+      h("button", { type: "submit", className: "quiet" }, "Cancel"),
+      h("span", { className: "hint" }, "Someone else's booking answers 404, the same as one that doesn't exist."),
     ),
   );
 }
@@ -326,20 +376,18 @@ function PublishSession({ api, changed, onPublished }) {
 
   return h(
     "section",
-    null,
-    h("h2", null, "Publish a session"),
+    { className: "panel" },
+    h("div", { className: "panel-head" }, h("h2", { className: "section-label" }, "Publish a session")),
     h(
       "form",
-      { onSubmit: publish },
-      h("label", null, "Course ", h("input", { value: form.course, onChange: field("course"), size: 8 })),
-      h("label", null, "Topic ", h("input", { value: form.topic, onChange: field("topic"), size: 30 })),
-      h("br"),
-      h("label", null, "Starts ", h("input", { type: "datetime-local", value: form.startsAt, onChange: field("startsAt") })),
-      h("label", null, "Ends ", h("input", { type: "datetime-local", value: form.endsAt, onChange: field("endsAt") })),
-      h("label", null, "Seats ", h("input", { type: "number", value: form.capacity, onChange: field("capacity"), style: { width: "4em" } })),
-      h("br"),
-      h("label", null, "Meeting link (optional) ", h("input", { value: form.meetingUrl, onChange: field("meetingUrl"), placeholder: "https://...", size: 40 })),
-      h("button", null, "Publish"),
+      { className: "publish", onSubmit: publish },
+      fieldLabel("Course", h("input", { value: form.course, onChange: field("course") })),
+      fieldLabel("Seats", h("input", { type: "number", min: "1", max: "8", value: form.capacity, onChange: field("capacity") })),
+      fieldLabel("Topic", h("input", { value: form.topic, onChange: field("topic") }), "span"),
+      fieldLabel("Starts", h("input", { type: "datetime-local", value: form.startsAt, onChange: field("startsAt") })),
+      fieldLabel("Ends", h("input", { type: "datetime-local", value: form.endsAt, onChange: field("endsAt") })),
+      h("div", { className: "span" }, fieldLabel("Meeting link, optional", h("input", { value: form.meetingUrl, onChange: field("meetingUrl"), placeholder: "https://" }))),
+      h("button", { type: "submit" }, "Publish"),
     ),
   );
 }
@@ -363,21 +411,22 @@ function Roster({ api, changes, sessionId, setSessionId }) {
 
   return h(
     "section",
-    null,
-    h("h2", null, "Roster"),
+    { className: "panel" },
+    h("div", { className: "panel-head" }, h("h2", { className: "section-label" }, "Roster")),
     h(
       "form",
       {
+        className: "inline",
         onSubmit: (event) => {
           event.preventDefault();
           setSessionId(typed);
           load(typed);
         },
       },
-      h("label", null, "Session # ", h("input", { value: typed, onChange: (event) => setTyped(event.target.value), size: 8 })),
-      h("button", null, "Show"),
-      h("span", { className: "muted" }, " Only your own sessions. Another tutor's answers 404."),
+      fieldLabel("Session number", h("input", { value: typed, onChange: (event) => setTyped(event.target.value), size: 8 })),
+      h("button", { type: "submit" }, "Show"),
     ),
+    h("p", { className: "hint" }, "Only your own sessions. Another tutor's answers 404."),
     roster &&
       h(
         "div",
@@ -389,8 +438,11 @@ function Roster({ api, changes, sessionId, setSessionId }) {
           `Seats left: ${roster.session.seatsRemaining} / ${roster.session.capacity}.`,
         ),
         roster.attendees.length === 0
-          ? h("p", { className: "muted" }, "Nobody has booked yet.")
+          ? h("p", { className: "empty" }, "Nobody has booked yet.")
           : h(
+              "div",
+              { className: "table-wrap" },
+              h(
               "table",
               null,
               h("thead", null, h("tr", null, ["Booking #", "Student", "Email", "Booked at", "Note", "Confirmation email", "Reminder email"].map((title) => h("th", { key: title }, title)))),
@@ -411,8 +463,9 @@ function Roster({ api, changes, sessionId, setSessionId }) {
                   ),
                 ),
               ),
+              ),
             ),
-        h("p", { className: "muted" }, "FAILED means every retry failed. Contact that student yourself."),
+        h("p", { className: "hint" }, "FAILED means every retry failed. Contact that student yourself."),
       ),
   );
 }
@@ -424,17 +477,17 @@ function LastAnswer({ last, onRetry }) {
   const { request } = last;
   return h(
     "section",
-    null,
-    h("h2", null, "Last API answer"),
+    { className: "slip" },
+    h("div", { className: "panel-head" }, h("h2", { className: "section-label" }, "Last API answer")),
     h(
       "p",
       null,
       h("strong", null, `${request.method} ${request.path} → `),
-      h("strong", { className: last.status >= 400 ? "error" : "" }, last.status),
-      last.replayed && " (Idempotency-Replayed: true, nothing was done again)",
+      h("strong", { className: last.status >= 400 ? "error" : "" }, String(last.status)),
+      last.replayed && "  ·  replayed, nothing was done again",
     ),
-    h("p", { className: "muted" }, `X-Request-ID: ${last.requestId ?? "none"}`, request.idempotencyKey ? `   Idempotency-Key: ${request.idempotencyKey}` : ""),
-    request.idempotencyKey && h("button", { onClick: onRetry }, "Send again with the same Idempotency-Key"),
+    h("p", { className: "meta" }, `X-Request-ID: ${last.requestId ?? "none"}`, request.idempotencyKey ? `    Idempotency-Key: ${request.idempotencyKey}` : ""),
+    request.idempotencyKey && h("button", { className: "quiet", onClick: onRetry }, "Send again with the same key"),
     h("pre", null, typeof last.body === "string" ? last.body : JSON.stringify(last.body, null, 2)),
   );
 }

@@ -3,23 +3,308 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>StudyNook test page</title>
+    <title>StudyNook</title>
     <style>
-      body { font-family: system-ui, sans-serif; margin: 24px; max-width: 1100px; color: #222; }
-      h1 { margin-bottom: 4px; }
-      section { border: 1px solid #ccc; border-radius: 6px; padding: 12px 16px; margin: 16px 0; }
-      h2 { margin-top: 0; font-size: 1.1em; }
-      table { border-collapse: collapse; width: 100%; }
-      th, td { border-bottom: 1px solid #ddd; padding: 6px; text-align: left; vertical-align: top; }
-      input, button { font: inherit; margin: 2px 4px 2px 0; }
-      label { margin-right: 12px; }
-      pre { background: #f5f5f5; padding: 8px; overflow-x: auto; white-space: pre-wrap; }
-      .muted { color: #666; }
-      .error { color: #b00020; }
-      .SENT { color: #1b7f3b; }
-      .PENDING { color: #666; }
-      .FAILED { color: #b00020; font-weight: bold; }
-      .CANCELLED { color: #666; text-decoration: line-through; }
+      :root {
+        --ink: #1c1612;
+        --paper: #f4efe4;
+        --sheet: #fbf7ef;
+        --rule: #1c1612;
+        --faint: #cfc4b2;
+        --muted: #5e554b;
+        --mark: #7a2430;
+        --ok: #1d4a32;
+        --bad: #8d1d22;
+      }
+
+      * { box-sizing: border-box; }
+
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font-family: "Iowan Old Style", Palatino, "Palatino Linotype", Georgia, serif;
+        font-size: 17px;
+        line-height: 1.45;
+      }
+
+      button, input, select, textarea {
+        font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+        font-size: 14px;
+        color: var(--ink);
+        background: var(--sheet);
+        border: 1px solid var(--ink);
+        border-radius: 0;
+        padding: 7px 9px;
+      }
+
+      button {
+        background: var(--ink);
+        color: var(--paper);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      button:hover { background: var(--mark); border-color: var(--mark); }
+      button:active { background: #4e1219; }
+
+      button.quiet {
+        background: transparent;
+        color: var(--ink);
+        border-color: var(--ink);
+      }
+
+      button.quiet:hover { background: var(--ink); color: var(--paper); }
+
+      button.linkish {
+        background: none;
+        color: var(--mark);
+        border: 0;
+        border-bottom: 1px solid var(--mark);
+        padding: 0 0 1px;
+        letter-spacing: 0.04em;
+        text-transform: none;
+        font-weight: 700;
+      }
+
+      button.linkish:hover { background: none; color: var(--ink); border-color: var(--ink); }
+
+      a { color: var(--mark); }
+      a:hover { color: var(--ink); }
+
+      .page { max-width: 1040px; margin: 0 auto; padding: 0 28px 72px; }
+
+      input, select, textarea { width: 100%; min-width: 0; max-width: 100%; }
+      input[type="checkbox"] { width: 16px; height: 16px; max-width: none; padding: 0; }
+      form button { width: auto; justify-self: start; align-self: end; }
+
+      .mast {
+        border-top: 10px solid var(--mark);
+        padding: 22px 0 14px;
+        margin-bottom: 8px;
+        border-bottom: 4px double var(--ink);
+      }
+
+      .kicker, .section-label, th, .stamp, .who-role, .slip dt {
+        font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+      }
+
+      .kicker {
+        margin: 0 0 8px;
+        font-size: 11px;
+        font-weight: 700;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 46px;
+        font-weight: 500;
+        letter-spacing: -0.03em;
+        line-height: 0.95;
+      }
+
+      .lede {
+        margin: 10px 0 0;
+        max-width: 38em;
+        color: var(--muted);
+      }
+
+      .who {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 16px;
+        margin: 18px 0 0;
+        padding: 12px 0;
+        border-bottom: 1px solid var(--ink);
+      }
+
+      .who p { margin: 0; }
+      .who strong { font-weight: 600; }
+
+      .who-role {
+        display: inline-block;
+        margin-left: 8px;
+        font-size: 11px;
+        font-weight: 700;
+        border: 1px solid var(--ink);
+        padding: 2px 6px;
+        vertical-align: 2px;
+      }
+
+      section.panel, section.login-layout {
+        margin: 22px 0 0;
+        padding: 0 18px 18px;
+        border: 1px solid var(--ink);
+        background: var(--sheet);
+        clear: both;
+      }
+
+      .panel-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 16px;
+        margin: 0 -18px 16px;
+        padding: 10px 18px;
+        background: #efe8da;
+        border-bottom: 1px solid var(--ink);
+      }
+
+      h2.section-label {
+        margin: 0;
+        font-size: 12px;
+        font-weight: 700;
+        border: 0;
+        padding: 0;
+      }
+
+      .login-layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 20px;
+        align-items: start;
+      }
+
+      .login-layout > .panel-head { grid-column: 1 / -1; }
+      .login-copy { padding-top: 0; }
+
+      .desk-note { margin: 0 0 10px; color: var(--muted); }
+      .desk-note:last-child { margin-bottom: 0; }
+
+      form.stack, form.search, form.note, form.publish, form.cancel, form.inline {
+        display: grid;
+        gap: 14px 12px;
+        align-items: end;
+        justify-content: start;
+        min-width: 0;
+      }
+
+      form.stack { grid-template-columns: minmax(0, 320px); justify-items: start; }
+      form.stack label, form.stack input { width: 100%; }
+
+      form.search {
+        grid-auto-flow: column;
+        grid-template-columns: max-content;
+        width: max-content;
+        max-width: 100%;
+        margin-bottom: 16px;
+      }
+      form.search .course { width: 160px; }
+      form.cancel, form.inline {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        justify-content: flex-start;
+        gap: 12px;
+        width: auto;
+        max-width: 100%;
+      }
+      form.note { grid-template-columns: minmax(0, 420px); margin-bottom: 16px; }
+      form.publish { grid-template-columns: minmax(0, 220px) minmax(0, 220px); width: max-content; max-width: 100%; }
+      form label.check { display: flex; width: max-content; }
+      form.publish .span { grid-column: 1 / -1; }
+      form.cancel { margin-top: 18px; }
+      form.cancel label, form.inline label { width: 180px; flex: 0 0 180px; }
+      form.cancel .hint { flex: 1 0 100%; margin: 0; }
+
+      form label { display: grid; gap: 4px; min-width: 0; }
+
+      .field-name {
+        font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+        font-size: 11px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        font-weight: 700;
+      }
+
+      .check {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        gap: 8px;
+        align-self: end;
+        width: max-content;
+        margin: 0 4px 8px;
+        font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+        font-size: 13px;
+        white-space: nowrap;
+      }
+
+      .table-wrap { overflow-x: auto; margin-top: 4px; }
+      table { width: 100%; border-collapse: collapse; }
+      th, td { text-align: left; vertical-align: top; padding: 8px 8px 8px 0; }
+      th {
+        font-size: 11px;
+        font-weight: 700;
+        border-bottom: 2px solid var(--ink);
+        color: var(--ink);
+      }
+      td { border-bottom: 1px solid var(--faint); }
+      tr:last-child td { border-bottom: 1px solid var(--ink); }
+
+      .empty { color: var(--muted); font-style: italic; margin: 8px 0 0; }
+      .hint { color: var(--muted); font-size: 15px; margin: 8px 0; }
+
+      .stamp {
+        font-size: 11px;
+        font-weight: 700;
+        padding: 1px 5px;
+        border: 1px solid currentColor;
+        border-radius: 0;
+      }
+
+      .SENT, .CONFIRMED { color: var(--ok); }
+      .PENDING { color: var(--muted); }
+      .FAILED { color: var(--bad); }
+      .CANCELLED { color: var(--muted); text-decoration: line-through; }
+
+      .slip {
+        margin-top: 22px;
+        background: #efe8da;
+        border: 1px solid var(--ink);
+        padding: 0 18px 14px;
+      }
+
+      .slip .panel-head { margin-bottom: 12px; }
+
+      .slip h2 { margin-top: 0; }
+      .slip pre {
+        background: var(--sheet);
+        border: 1px solid var(--faint);
+        padding: 10px;
+        overflow-x: auto;
+        white-space: pre-wrap;
+        font-family: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+        font-size: 12px;
+        line-height: 1.4;
+      }
+
+      .error { color: var(--bad); }
+      .meta { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: 12px; color: var(--muted); }
+
+      @media (min-width: 860px) {
+        .login-layout { grid-template-columns: minmax(0, 1fr) minmax(260px, 360px); column-gap: 48px; }
+      }
+
+      @media (max-width: 720px) {
+        h1 { font-size: 36px; }
+        .page { padding: 0 16px 48px; }
+        .who { align-items: flex-start; }
+        section.panel, section.login-layout, .slip { padding-left: 14px; padding-right: 14px; }
+        .panel-head, .slip .panel-head { margin-left: -14px; margin-right: -14px; padding-left: 14px; padding-right: 14px; }
+        form.search { grid-auto-flow: row; width: 100%; }
+        form.cancel, form.inline { flex-direction: column; align-items: stretch; width: 100%; }
+        form.search .course, form.cancel label, form.inline label, form.publish { width: 100%; flex-basis: auto; }
+        form.publish { grid-template-columns: minmax(0, 1fr); }
+        form.publish .span, form.cancel .hint { grid-column: auto; }
+        .check { margin: 0; }
+      }
     </style>
   </head>
   <body>
