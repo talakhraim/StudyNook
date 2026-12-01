@@ -74,7 +74,7 @@ npm run build
 node --env-file=.env dist/index.js
 ```
 
-The log says `"nodeEnv":"development"`. Each request then adds one JSON line with its correlation id, method, path, and status. `curl http://localhost:8080/` returns `{"service":"studynook"}`. `curl http://localhost:8080/health/live` reports the process, and `curl http://localhost:8080/health/ready` reports whether Postgres accepts a query. Open http://localhost:8080/docs to send the operations from the browser. `npm start` does not load `.env`, so use the `node --env-file` command above.
+The log says `"nodeEnv":"development"`. Each request then adds one JSON line with its correlation id, method, path, and status. `curl http://localhost:8080/` returns `{"service":"studynook"}`. `curl http://localhost:8080/health/live` reports the process, and `curl http://localhost:8080/health/ready` reports whether Postgres accepts a query. Open http://localhost:8080/docs to send the operations from the browser, or http://localhost:8080/ui/ for the test page. `npm start` does not load `.env`, so use the `node --env-file` command above.
 
 Start Postbox and the worker in two more terminals when you want the emails to leave the outbox:
 
@@ -109,7 +109,13 @@ npm run build
 npm run seed:clear
 ```
 
-That deletes the demo users and their own bookings. A session published by the demo tutor is deleted only when nobody else is still booked in it. Accounts you created under any other email stay.
+That deletes the demo users and their own bookings. A session published by the demo tutor is deleted only when nobody else is still booked in it. Accounts you created under any other email stay. Run `npm run seed` again afterwards to start a demo from a clean slate.
+
+### Use the test page
+
+With the API running and the demo accounts seeded, open http://localhost:8080/ui/ and log in with a demo account. A student can list sessions, book a seat, and see or cancel their own bookings. The tutor can publish a session and see each session's roster with both email statuses. Start Postbox and the worker to see the emails change from `PENDING` to `SENT` or `FAILED`.
+
+The page is one React file, `ui/app.js`, served by the API. It calls the same operations as any other client. It only decides which buttons to show: every rule is checked by the API, and the last answer, with its `X-Request-ID`, is shown at the bottom of the page.
 
 ### Prove there is no overbooking
 
@@ -121,7 +127,7 @@ npm run race
 
 Each of two rounds publishes a fresh 8-seat session and has all 30 demo students book it at the same moment. The correct result, every round, is exactly 8 `201` answers, 22 `409 SESSION_FULL` answers, and `seatsRemaining: 0`. The script exits with an error if a session is ever overbooked. Use `API_URL=http://host:port npm run race` for an API that is not on `localhost:8080`.
 
-Booking is protected by pessimistic row locking: one transaction locks the session row, then the student's row (`SELECT ... FOR UPDATE`), counts the confirmed bookings, and only then inserts. See `reserveSeat` in `src/data-source/session-repository.ts`.
+Booking is protected by pessimistic row locking: one transaction locks the session row (`SELECT ... FOR UPDATE`), then the student's row (`FOR NO KEY UPDATE`), counts the confirmed bookings, and only then inserts. See `reserveSeat` in `src/data-source/session-repository.ts`.
 
 ### Check the API against the contract
 
@@ -158,4 +164,5 @@ src/worker.ts           sends due outbox rows to Postbox
 docker-compose.yml      Postgres, the API, Postbox, and the email worker
 postbox/                the fake email service, its own container and storage
 openapi.yaml            the published contract
+ui/                     the test page, served at /ui
 ```
