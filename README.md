@@ -7,7 +7,7 @@
 ## Founders
 
 - Tala Khraim
-- Jakson Rabinovich
+- Jakson Rabinovitch
 
 ## What StudyNook does
 
@@ -26,23 +26,22 @@ handle correctly. No session is ever overbooked.
 | Database | PostgreSQL 16 |
 | Query builder / migrations | Knex |
 | Contract | OpenAPI 3.x (`openapi.yaml`) |
-| Contract validation | express-openapi-validator, Schemathesis |
+| Contract check | Schemathesis against the running API |
 | Packaging | Docker Compose |
 | Test front end | React |
 
-## Planned features
-
-> Status: early development. This list describes the intended design and will be
-> updated as features are implemented.
+## Features
 
 - Published OpenAPI contract for all operations
 - Contract v1.1: an optional `meetingUrl` (https link) on sessions, added without breaking v1.0 clients
 - Layered design: interface, domain/service, and data-source layers in separate modules
 - Session seat booking protected against concurrent overbooking (pessimistic row locking)
-- Idempotent state-changing operations
+- One student cannot hold two overlapping bookings (`409 TIME_CONFLICT`)
+- `Idempotency-Key` on publishing a session and booking a seat; cancelling is idempotent
 - JWT authentication with per-user authorization enforced in the service layer
 - Asynchronous confirmation and reminder emails via an outbox table and background worker
-- Failed reminders surfaced to the tutor for manual follow-up
+- A timeout with retry and exponential backoff on every email call
+- Failed emails shown on the tutor's roster for manual follow-up
 - Ordered database migrations
 - Health checks (liveness and readiness)
 - Structured logs with correlation IDs

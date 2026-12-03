@@ -127,7 +127,8 @@ export class StudyNookService {
    * Publishes a session for the calling tutor. The caller's id and role come
    * from the verified token, never from the request body.
    * A student returns FORBIDDEN. An account that no longer exists returns UNKNOWN_CALLER.
-   * A bad course, topic, time, or capacity returns that domain code.
+   * A bad course, topic, time, or capacity returns that domain code, and so does
+   * a session that does not start in the future (INVALID_TIME).
    * On success, a Session object is turned into a SessionView object.
    * POST / sessions - tutor publishes a session
    */
@@ -137,6 +138,7 @@ export class StudyNookService {
     claim: IdempotencyClaim,
     correlationId: string,
   ): Promise<StoredResponse | { reused: true }> {
+    const now = new Date();
     return this.sessions.once(claim, async (work) => {
       try {
         if (caller.role !== "TUTOR") {
@@ -146,7 +148,7 @@ export class StudyNookService {
         if (!tutor) {
           return errorDocument("UNKNOWN_CALLER", "This account no longer exists.", correlationId);
         }
-        const saved = await work.insert(Session.create({ tutorId: caller.id, ...input }));
+        const saved = await work.insert(Session.create({ tutorId: caller.id, ...input }, now));
         return { status: 201, body: toView(saved, tutor.name) };
       } catch (error) {
         return storedFailure(error, correlationId);
