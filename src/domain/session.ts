@@ -68,9 +68,10 @@ export class Session {
   /**
    * Builds a session that has not been saved. A bad course, topic, time, or
    * capacity throws INVALID_COURSE, INVALID_TOPIC, INVALID_TIME, or INVALID_CAPACITY.
+   * A session that does not start after `at` (the time of the request) throws INVALID_TIME.
    * A meeting link that is not https, has spaces, or is over 500 characters throws INVALID_MEETING_URL.
    */
-  static create(input: NewSessionInput): Session {
+  static create(input: NewSessionInput, at: Date): Session {
     assertCourseCode(input.course); 
     // Ensure the topic is between 1 and 200 characters.
     if (input.topic.length < 1 || input.topic.length > 200) {
@@ -79,6 +80,10 @@ export class Session {
     // Ensure the start and end times are valid dates and the end time is after the start time.
     if (!isDate(input.startsAt) || !isDate(input.endsAt) || input.endsAt <= input.startsAt) {
       throw new DomainError("INVALID_TIME", "A session must end after it starts.");
+    }
+    // A new session must start in the future, as the contract says.
+    if (input.startsAt <= at) {
+      throw new DomainError("INVALID_TIME", "A session must start in the future.");
     }
     // Ensure the capacity is a whole number between 1 and 8.
     if (!Number.isInteger(input.capacity) || input.capacity < 1 || input.capacity > 8) {
